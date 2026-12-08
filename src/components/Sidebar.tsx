@@ -1,70 +1,83 @@
 import React, { useState } from "react";
 import {
+  ChevronDown,
+  ChevronRight,
+  Clock,
   FolderPlus,
   GitBranch,
   GitFork,
   Loader2,
-  MessageSquarePlus,
-  Moon,
-  Search,
+  MessageSquare,
+  Pin,
+  Plus,
   Settings,
   Sparkles,
-  Sun,
-  Terminal,
+  SquarePen,
   Trash2,
 } from "lucide-react";
 import type { CliStatus, ProjectRecord, ThreadRecord, UpdateInfo } from "../types";
 
+export type CodexNavView = "threads" | "automations" | "skills";
+
 interface Props {
+  activeNav: CodexNavView;
+  onChangeNav: (nav: CodexNavView) => void;
   projects: ProjectRecord[];
   threads: ThreadRecord[];
   activeThreadId: string | null;
   runningThreadIds: Set<string>;
   cliStatus: CliStatus | null;
-  theme: "dark" | "light";
-  appVersion: string;
   updateInfo: UpdateInfo | null;
+  onNewThreadHome: () => void;
   onAddProject: () => void;
   onRemoveProject: (projectId: string) => void;
   onCreateThread: (projectId: string, workspacePath?: string, isWorktree?: boolean) => void;
   onCreateWorktreeThread: (project: ProjectRecord, branchName: string) => Promise<void>;
   onSelectThread: (threadId: string) => void;
+  onTogglePinThread: (threadId: string) => void;
   onForkThread: (thread: ThreadRecord) => void;
   onDeleteThread: (threadId: string) => void;
-  onToggleTheme: () => void;
-  onOpenCliInspector: () => void;
-  onOpenSetupModal: () => void;
-  onOpenUpdateModal: () => void;
+  onOpenSettings: () => void;
 }
 
 export const Sidebar: React.FC<Props> = ({
+  activeNav,
+  onChangeNav,
   projects,
   threads,
   activeThreadId,
   runningThreadIds,
   cliStatus,
-  theme,
-  appVersion,
   updateInfo,
+  onNewThreadHome,
   onAddProject,
   onRemoveProject,
   onCreateThread,
   onCreateWorktreeThread,
   onSelectThread,
+  onTogglePinThread,
   onForkThread,
   onDeleteThread,
-  onToggleTheme,
-  onOpenCliInspector,
-  onOpenSetupModal,
-  onOpenUpdateModal,
+  onOpenSettings,
 }) => {
-  const [search, setSearch] = useState("");
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(new Set());
   const [wtTargetProject, setWtTargetProject] = useState<ProjectRecord | null>(null);
   const [wtBranch, setWtBranch] = useState("feat/codex-task");
   const [wtBusy, setWtBusy] = useState(false);
   const [wtErr, setWtErr] = useState<string | null>(null);
 
-  const query = search.trim().toLowerCase();
+  const pinnedThreads = threads
+    .filter((t) => t.pinned)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  const toggleCollapse = (id: string) => {
+    setCollapsedProjects((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const submitWorktree = async () => {
     if (!wtTargetProject || !wtBranch.trim()) return;
@@ -80,70 +93,161 @@ export const Sidebar: React.FC<Props> = ({
     }
   };
 
-  return (
-    <aside className="sidebar">
-      <div className="sidebar-header">
-        <div className="brand-row">
-          <div className="brand-title">
-            <Terminal size={16} color="var(--accent)" />
-            <span>Codex</span>
-            <span className="brand-badge">agy CLI</span>
-          </div>
-          <div style={{ display: "flex", gap: 2 }}>
-            <button className="icon-btn" onClick={onToggleTheme} title="切换明暗主题">
-              {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-            </button>
-            <button className="icon-btn" onClick={onOpenCliInspector} title="CLI 与配置检查">
-              <Settings size={14} />
-            </button>
+  const renderThreadRow = (th: ThreadRecord) => {
+    const isActive = activeNav === "threads" && th.id === activeThreadId;
+    const isRunning = runningThreadIds.has(th.id);
+    return (
+      <div
+        key={th.id}
+        className={`thread-item ${isActive ? "active" : ""}`}
+        onClick={() => {
+          onChangeNav("threads");
+          onSelectThread(th.id);
+        }}
+      >
+        <div className="thread-meta">
+          <div className="thread-title">{th.title}</div>
+          <div className="thread-sub">
+            {isRunning && <Loader2 size={10} className="spin" color="var(--accent)" />}
+            {th.isWorktree && <span className="worktree-pill">worktree</span>}
+            {th.computerUse && (
+              <span style={{ color: "var(--accent)", fontSize: 10 }}>computer</span>
+            )}
+            <span>{th.messages.length} msg</span>
           </div>
         </div>
-
-        <button className="primary-btn" onClick={onAddProject} style={{ width: "100%" }}>
-          <FolderPlus size={14} />
-          打开项目文件夹 (Project)
-        </button>
-
-        <div className="search-box">
-          <Search size={13} color="var(--text-muted)" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索会话或项目..."
-          />
+        <div className="thread-hover-actions" onClick={(e) => e.stopPropagation()}>
+          <button
+            className="icon-btn"
+            onClick={() => onTogglePinThread(th.id)}
+            title={th.pinned ? "取消置顶" : "置顶会话"}
+          >
+            <Pin size={11} color={th.pinned ? "var(--accent)" : undefined} />
+          </button>
+          <button className="icon-btn" onClick={() => onForkThread(th)} title="分叉 (Fork)">
+            <GitFork size={11} />
+          </button>
+          <button
+            className="icon-btn"
+            onClick={() => onDeleteThread(th.id)}
+            title="删除线程"
+          >
+            <Trash2 size={11} />
+          </button>
         </div>
       </div>
+    );
+  };
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-top">
+        <div className="sidebar-brand-row">
+          <div className="brand-mark">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <rect x="2" y="2" width="20" height="20" rx="6" stroke="currentColor" strokeWidth="2" />
+              <path d="M8 9l3.5 3L8 15" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M13 15h3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+            <span>Codex</span>
+          </div>
+          <button className="icon-btn" onClick={onAddProject} title="添加本地项目文件夹">
+            <FolderPlus size={14} />
+          </button>
+        </div>
+
+        <button className="new-thread-btn" onClick={onNewThreadHome}>
+          <SquarePen size={14} />
+          <span>New thread</span>
+        </button>
+      </div>
+
+      <nav className="sidebar-nav">
+        <button
+          className={`nav-item ${activeNav === "threads" ? "active" : ""}`}
+          onClick={() => onChangeNav("threads")}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <MessageSquare size={14} />
+            Threads
+          </span>
+        </button>
+        <button
+          className={`nav-item ${activeNav === "automations" ? "active" : ""}`}
+          onClick={() => onChangeNav("automations")}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <Clock size={14} />
+            Automations
+          </span>
+        </button>
+        <button
+          className={`nav-item ${activeNav === "skills" ? "active" : ""}`}
+          onClick={() => onChangeNav("skills")}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <Sparkles size={14} />
+            Skills
+          </span>
+        </button>
+      </nav>
 
       <div className="sidebar-scroll">
+        {pinnedThreads.length > 0 && (
+          <div className="project-group">
+            <div className="sidebar-section-head">
+              <span>Pinned</span>
+            </div>
+            {pinnedThreads.map(renderThreadRow)}
+          </div>
+        )}
+
+        <div className="sidebar-section-head">
+          <span>Projects</span>
+          <button className="icon-btn" onClick={onAddProject} title="打开项目目录">
+            <Plus size={12} />
+          </button>
+        </div>
+
         {projects.length === 0 ? (
-          <div style={{ padding: "20px 10px", textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
-            尚未添加工作区项目。点击上方按钮选择一个本地代码仓库开始使用。
+          <div
+            style={{
+              padding: "12px 10px",
+              color: "var(--text-muted)",
+              fontSize: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            暂无项目。点击右侧 <strong>+</strong> 或在首页输入区选择本地仓库即可开始。
           </div>
         ) : (
           projects.map((proj) => {
+            const collapsed = collapsedProjects.has(proj.id);
             const projThreads = threads
-              .filter((t) => t.projectId === proj.id)
-              .filter(
-                (t) =>
-                  !query ||
-                  t.title.toLowerCase().includes(query) ||
-                  proj.name.toLowerCase().includes(query)
-              )
+              .filter((t) => t.projectId === proj.id && !t.pinned)
               .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
             return (
               <div key={proj.id} className="project-group">
-                <div className="project-header" title={proj.path}>
+                <div
+                  className="project-header"
+                  title={proj.path}
+                  onClick={() => toggleCollapse(proj.id)}
+                >
                   <div className="project-name">
+                    {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
                     <span>{proj.name}</span>
                   </div>
-                  <div className="project-actions">
+                  <div className="project-actions" onClick={(e) => e.stopPropagation()}>
                     <button
                       className="icon-btn"
-                      onClick={() => onCreateThread(proj.id)}
-                      title="新建对话线程"
+                      onClick={() => {
+                        onChangeNav("threads");
+                        onCreateThread(proj.id);
+                      }}
+                      title="在此项目中新建线程"
                     >
-                      <MessageSquarePlus size={13} />
+                      <Plus size={12} />
                     </button>
                     <button
                       className="icon-btn"
@@ -152,57 +256,21 @@ export const Sidebar: React.FC<Props> = ({
                         setWtBranch(`feat/task-${Math.floor(Math.random() * 900 + 100)}`);
                         setWtTargetProject(proj);
                       }}
-                      title="新建隔离 Git Worktree 并行线程"
+                      title="新建 Git Worktree 并行线程"
                     >
-                      <GitBranch size={13} />
+                      <GitBranch size={12} />
                     </button>
                     <button
                       className="icon-btn"
                       onClick={() => onRemoveProject(proj.id)}
-                      title="移除项目"
+                      title="从列表移除项目"
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={11} />
                     </button>
                   </div>
                 </div>
 
-                {projThreads.map((th) => {
-                  const isActive = th.id === activeThreadId;
-                  const isRunning = runningThreadIds.has(th.id);
-                  return (
-                    <div
-                      key={th.id}
-                      className={`thread-item ${isActive ? "active" : ""}`}
-                      onClick={() => onSelectThread(th.id)}
-                    >
-                      <div className="thread-meta">
-                        <div className="thread-title">{th.title}</div>
-                        <div className="thread-sub">
-                          {isRunning && <Loader2 size={11} className="spin" color="var(--accent)" />}
-                          {th.isWorktree && <span className="worktree-pill">worktree</span>}
-                          <span>{th.mode}</span>
-                          <span>· {th.messages.length} 条</span>
-                        </div>
-                      </div>
-                      <div style={{ display: "flex", gap: 1 }} onClick={(e) => e.stopPropagation()}>
-                        <button
-                          className="icon-btn"
-                          onClick={() => onForkThread(th)}
-                          title="分叉此会话 (Fork)"
-                        >
-                          <GitFork size={12} />
-                        </button>
-                        <button
-                          className="icon-btn"
-                          onClick={() => onDeleteThread(th.id)}
-                          title="删除线程"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                {!collapsed && projThreads.map(renderThreadRow)}
               </div>
             );
           })
@@ -210,64 +278,51 @@ export const Sidebar: React.FC<Props> = ({
       </div>
 
       <div className="sidebar-footer">
-        <div
-          className="cli-status-chip"
-          onClick={onOpenUpdateModal}
-          style={
-            updateInfo?.hasUpdate
-              ? { borderColor: "var(--accent)", background: "var(--accent-soft)" }
-              : undefined
-          }
-          title="检查客户端在线升级 (GitHub Releases)"
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <Sparkles size={12} color={updateInfo?.hasUpdate ? "var(--accent)" : "var(--text-muted)"} />
-            <span>
-              {updateInfo?.hasUpdate
-                ? `发现新版本 v${updateInfo.latestVersion} · 点击升级`
-                : `CodexAgy v${appVersion} · 在线升级`}
-            </span>
-          </div>
-        </div>
+        <button className="settings-footer-btn" onClick={onOpenSettings}>
+          <Settings size={15} />
+          <span>Settings</span>
+          {updateInfo?.hasUpdate && (
+            <span className="update-badge-dot" title={`发现新版本 v${updateInfo.latestVersion}`} />
+          )}
+        </button>
 
         <div
-          className="cli-status-chip"
-          onClick={() => (cliStatus?.installed ? onOpenCliInspector() : onOpenSetupModal())}
-          title="查看官方 Antigravity CLI 状态"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            fontSize: 11,
+            color: "var(--text-muted)",
+            paddingRight: 4,
+          }}
+          title={
+            !cliStatus?.installed
+              ? "未检测到 agy CLI"
+              : cliStatus.authenticated
+                ? `agy ${cliStatus.version || ""} 已就绪`
+                : "agy 待登录"
+          }
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <span
-              className={`dot ${
-                !cliStatus?.installed ? "err" : cliStatus.authenticated ? "ok" : "warn"
-              }`}
-            />
-            <span>
-              {cliStatus?.installing
-                ? "正在安装 agy CLI..."
-                : !cliStatus?.installed
-                  ? "未安装 agy CLI"
-                  : cliStatus.authenticated
-                    ? "agy CLI 已就绪"
-                    : "agy 已安装 · 待登录"}
-            </span>
-          </div>
-          <span style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 10.5 }}>
-            {cliStatus?.version ? cliStatus.version.split(" ").slice(-1)[0] : "检查"}
-          </span>
+          <span
+            className={`dot ${
+              !cliStatus?.installed ? "err" : cliStatus.authenticated ? "ok" : "warn"
+            }`}
+          />
+          <span>agy</span>
         </div>
       </div>
 
       {wtTargetProject && (
         <div className="modal-backdrop">
-          <div className="modal-card" style={{ maxWidth: 460 }}>
-            <strong style={{ fontSize: 14 }}>创建 Git Worktree 并行线程</strong>
+          <div className="modal-card" style={{ maxWidth: 440 }}>
+            <strong style={{ fontSize: 14 }}>新建 Git Worktree 并行线程</strong>
             <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              为项目 <code>{wtTargetProject.name}</code> 创建一个隔离的 Git Worktree 目录，互不干扰地并行修改代码（对应 Codex App Worktree 模式）。
+              为 <code>{wtTargetProject.name}</code> 创建独立 Worktree 目录，避免多任务代码冲突。
             </div>
             <input
               value={wtBranch}
               onChange={(e) => setWtBranch(e.target.value)}
-              placeholder="分支名，例如 feat/auth-fix"
+              placeholder="分支名称，例如 feat/auth-fix"
               style={{
                 padding: "8px 10px",
                 borderRadius: 8,
@@ -282,7 +337,7 @@ export const Sidebar: React.FC<Props> = ({
               </button>
               <button className="primary-btn" disabled={wtBusy} onClick={submitWorktree}>
                 {wtBusy ? <Loader2 size={13} className="spin" /> : <GitBranch size={13} />}
-                创建并打开线程
+                创建并开始
               </button>
             </div>
           </div>

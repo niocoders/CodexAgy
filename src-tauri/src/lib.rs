@@ -1,11 +1,16 @@
 mod agent_runner;
 mod cli_manager;
+mod computer_use;
 mod state;
 mod updater;
 mod workspace_git;
 
 use state::{load_state_from_disk, AppState};
 use tauri::Manager;
+
+pub fn run_computer_use_mcp_stdio() {
+    computer_use::run_mcp_stdio_server();
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -14,6 +19,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let initial = load_state_from_disk(app.handle());
+            let _ = computer_use::sync_agy_mcp_config(&initial.computer_use);
             app.manage(AppState::new(initial));
             Ok(())
         })
@@ -43,6 +49,13 @@ pub fn run() {
             updater::get_app_version_info,
             updater::check_app_update,
             updater::download_and_install_update,
+            computer_use::save_computer_use_config,
+            computer_use::test_computer_use_screenshot,
+            computer_use::read_image_data_url,
+            computer_use::open_in_external_app,
+            computer_use::list_workspace_skills,
+            computer_use::save_workspace_skill,
+            computer_use::delete_workspace_skill,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CodexAgy application");

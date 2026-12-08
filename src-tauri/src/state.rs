@@ -57,6 +57,64 @@ pub struct ProjectRecord {
     pub created_at: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_access_mode() -> String {
+    "any".to_string()
+}
+
+fn default_allowed_apps() -> Vec<String> {
+    vec![
+        "notepad.exe".to_string(),
+        "chrome.exe".to_string(),
+        "msedge.exe".to_string(),
+        "code.exe".to_string(),
+        "explorer.exe".to_string(),
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerUseConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub desktop_control: bool,
+    #[serde(default = "default_true")]
+    pub browser_use: bool,
+    #[serde(default = "default_access_mode")]
+    pub access_mode: String, // "any" | "allowlist"
+    #[serde(default = "default_allowed_apps")]
+    pub allowed_apps: Vec<String>,
+}
+
+impl Default for ComputerUseConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            desktop_control: true,
+            browser_use: true,
+            access_mode: default_access_mode(),
+            allowed_apps: default_allowed_apps(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRecord {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub prompt: String,
+    pub interval_minutes: u64,
+    pub enabled: bool,
+    pub last_run_at: Option<String>,
+    pub last_result_summary: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadRecord {
@@ -64,6 +122,10 @@ pub struct ThreadRecord {
     pub project_id: String,
     pub workspace_path: String,
     pub is_worktree: bool,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub computer_use: bool,
     pub title: String,
     pub agy_conversation_id: Option<String>,
     pub model: String,
@@ -80,6 +142,10 @@ fn default_update_repo() -> String {
     "niocoders/CodexAgy".to_string()
 }
 
+fn default_editor() -> String {
+    "code".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedState {
@@ -92,6 +158,12 @@ pub struct PersistedState {
     pub theme: String,
     #[serde(default = "default_update_repo")]
     pub update_repo: String,
+    #[serde(default = "default_editor")]
+    pub preferred_editor: String,
+    #[serde(default)]
+    pub computer_use: ComputerUseConfig,
+    #[serde(default)]
+    pub automations: Vec<AutomationRecord>,
     pub projects: Vec<ProjectRecord>,
     pub threads: Vec<ThreadRecord>,
 }
@@ -107,6 +179,9 @@ impl Default for PersistedState {
             default_sandbox: true,
             theme: "dark".to_string(),
             update_repo: default_update_repo(),
+            preferred_editor: default_editor(),
+            computer_use: ComputerUseConfig::default(),
+            automations: Vec::new(),
             projects: Vec::new(),
             threads: Vec::new(),
         }

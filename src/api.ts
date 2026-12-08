@@ -4,12 +4,15 @@ import type {
   AppVersionInfo,
   CliStatus,
   CommandOutput,
+  ComputerUseConfig,
   GitStatusSummary,
   GitWorktreeInfo,
   PersistedState,
+  ScreenPreviewPayload,
   SendPromptRequest,
   ShellExecResult,
   UpdateInfo,
+  WorkspaceSkillInfo,
 } from "./types";
 
 export const api = {
@@ -78,4 +81,29 @@ export const api = {
       expectedSize,
       silent,
     }),
+
+  saveComputerUseConfig: (config: ComputerUseConfig) =>
+    invoke<ComputerUseConfig>("save_computer_use_config", { config }),
+  testComputerUseScreenshot: () =>
+    invoke<ScreenPreviewPayload>("test_computer_use_screenshot"),
+  readImageDataUrl: (path: string) =>
+    invoke<string>("read_image_data_url", { path }),
+  openInExternalApp: (targetPath: string, appKind: string) =>
+    invoke<void>("open_in_external_app", { targetPath, appKind }),
+  listWorkspaceSkills: (workspacePath: string) =>
+    invoke<WorkspaceSkillInfo[]>("list_workspace_skills", { workspacePath }),
+  saveWorkspaceSkill: (
+    workspacePath: string,
+    name: string,
+    description: string,
+    content: string
+  ) =>
+    invoke<void>("save_workspace_skill", {
+      workspacePath,
+      name,
+      description,
+      content,
+    }),
+  deleteWorkspaceSkill: (workspacePath: string, name: string) =>
+    invoke<void>("delete_workspace_skill", { workspacePath, name }),
 };

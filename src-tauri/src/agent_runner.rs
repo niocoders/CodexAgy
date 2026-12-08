@@ -26,6 +26,10 @@ pub struct SendPromptRequest {
     pub extra_dirs: Vec<String>,
     pub json_schema: Option<String>,
     pub conversation_id: Option<String>,
+    #[serde(default)]
+    pub computer_use: bool,
+    #[serde(default)]
+    pub browser_use: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -248,6 +252,34 @@ pub fn build_agy_invocation(
         args.push(conv_id.to_string());
     }
 
+    if req.computer_use {
+        let cu_dir = crate::computer_use::computer_use_temp_dir();
+        args.push("--add-dir".to_string());
+        args.push(cu_dir.to_string_lossy().to_string());
+
+        let mut allow_rules = vec![
+            "mcp(codex-computer-use/*)".to_string(),
+            "view_file".to_string(),
+        ];
+        if req.browser_use {
+            allow_rules.push("browser_subagent".to_string());
+        }
+        let mut settings_obj = serde_json::json!({
+            "allowNonWorkspaceAccess": true,
+            "permissions": {
+                "allow": allow_rules
+            }
+        });
+        if !req.browser_use {
+            settings_obj["permissions"]["deny"] = serde_json::json!([
+                "browser_subagent",
+                "open_browser_url"
+            ]);
+        }
+        args.push("--settings".to_string());
+        args.push(settings_obj.to_string());
+    }
+
     let preview_parts: Vec<String> = std::iter::once("agy".to_string())
         .chain(args.iter().map(|a| {
             if a == &req.prompt && a.len() > 140 {
@@ -457,6 +489,11 @@ pub async fn send_turn_prompt(
         .ok_or_else(|| "未检测到 Antigravity CLI (`agy`)，请先完成安装。".to_string())?;
 
     let catalog = state.models_catalog.lock().await.clone();
+    if req.computer_use {
+        let mut cu_cfg = state.persisted.lock().await.computer_use.clone();
+        cu_cfg.enabled = true;
+        let _ = crate::computer_use::sync_agy_mcp_config(&cu_cfg);
+    }
     let invocation = build_agy_invocation(&req, &catalog);
     let user_msg_id = Uuid::new_v4().to_string();
     let assistant_msg_id = Uuid::new_v4().to_string();
@@ -470,6 +507,7 @@ pub async fn send_turn_prompt(
             thread.effort = req.effort.clone();
             thread.mode = req.mode.clone();
             thread.sandbox = req.sandbox;
+            thread.computer_use = req.computer_use;
             thread.json_schema = req.json_schema.clone();
             thread.updated_at = now.clone();
             if thread.messages.is_empty() {
@@ -996,6 +1034,8 @@ mod tests {
             extra_dirs: vec!["C:/shared".into()],
             json_schema: None,
             conversation_id: Some("conv-123".into()),
+            computer_use: false,
+            browser_use: true,
         };
 
         // Combined variant slug + different effort resolves to exact non-conflicting variant slug without --effort
@@ -1055,12 +1095,26 @@ mod tests {
         let bypass_req = SendPromptRequest {
             mode: "full-bypass".into(),
             sandbox: false,
-            ..base_req
+            ..base_req.clone()
         };
         let bypass_inv = build_agy_invocation(&bypass_req, &catalog);
         assert!(bypass_inv
             .args
             .contains(&"--dangerously-skip-permissions".to_string()));
+
+        let cu_req = SendPromptRequest {
+            computer_use: true,
+            browser_use: false,
+            ..base_req
+        };
+        let cu_inv = build_agy_invocation(&cu_req, &catalog);
+        assert!(cu_inv.args.contains(&"--settings".to_string()));
+        let settings_str = cu_inv
+            .args
+            .iter()
+            .find(|a| a.contains("codex-computer-use"))
+            .unwrap();
+        assert!(settings_str.contains("browser_subagent"));
     }
 
     #[test]

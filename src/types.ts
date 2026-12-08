@@ -42,11 +42,32 @@ export interface ProjectRecord {
   createdAt: string;
 }
 
+export interface ComputerUseConfig {
+  enabled: boolean;
+  desktopControl: boolean;
+  browserUse: boolean;
+  accessMode: "any" | "allowlist";
+  allowedApps: string[];
+}
+
+export interface AutomationRecord {
+  id: string;
+  projectId: string;
+  name: string;
+  prompt: string;
+  intervalMinutes: number;
+  enabled: boolean;
+  lastRunAt?: string | null;
+  lastResultSummary?: string | null;
+}
+
 export interface ThreadRecord {
   id: string;
   projectId: string;
   workspacePath: string;
   isWorktree: boolean;
+  pinned?: boolean;
+  computerUse?: boolean;
   title: string;
   agyConversationId?: string | null;
   model: string;
@@ -68,6 +89,9 @@ export interface PersistedState {
   defaultSandbox: boolean;
   theme: "dark" | "light";
   updateRepo?: string;
+  preferredEditor?: string;
+  computerUse?: ComputerUseConfig;
+  automations?: AutomationRecord[];
   projects: ProjectRecord[];
   threads: ThreadRecord[];
 }
@@ -138,6 +162,8 @@ export interface SendPromptRequest {
   extraDirs: string[];
   jsonSchema?: string | null;
   conversationId?: string | null;
+  computerUse?: boolean;
+  browserUse?: boolean;
 }
 
 export interface TurnEvent {
@@ -186,14 +212,32 @@ export interface ShellExecResult {
   durationMs: number;
 }
 
+export interface ScreenPreviewPayload {
+  dataUrl: string;
+  savedPath: string;
+  screenWidth: number;
+  screenHeight: number;
+  imageWidth: number;
+  imageHeight: number;
+  windowCount: number;
+  foregroundWindow: string;
+}
+
+export interface WorkspaceSkillInfo {
+  name: string;
+  description: string;
+  body: string;
+  path: string;
+}
+
 export type ExecutionMode = "auto" | "accept-edits" | "default" | "plan" | "full-bypass";
 
-export const EXECUTION_MODES: { value: ExecutionMode; label: string; desc: string }[] = [
-  { value: "auto", label: "Auto · Sandboxed", desc: "自动批准工作区改动与沙盒命令（对标 Codex Full-Auto）" },
-  { value: "accept-edits", label: "Accept Edits", desc: "自动批准文件编辑，命令执行需确认" },
-  { value: "default", label: "Ask · Default", desc: "默认模式：编辑与命令均需要批准" },
-  { value: "plan", label: "Plan · Read-Only", desc: "只读规划模式，仅分析与制定方案" },
-  { value: "full-bypass", label: "Bypass Approvals", desc: "对应 --dangerously-skip-permissions（谨慎使用）" },
+export const EXECUTION_MODES: { value: ExecutionMode; label: string; short: string; desc: string }[] = [
+  { value: "auto", label: "Auto (Sandboxed)", short: "Auto", desc: "自动批准工作区改动与沙盒命令（对标 Codex Full-Auto）" },
+  { value: "accept-edits", label: "Accept edits", short: "Accept edits", desc: "自动批准文件编辑，命令执行需确认" },
+  { value: "default", label: "Ask permissions", short: "Ask", desc: "默认模式：编辑与命令均需要批准" },
+  { value: "plan", label: "Plan mode", short: "Plan", desc: "只读规划模式，仅分析与制定方案" },
+  { value: "full-bypass", label: "Full access", short: "Full access", desc: "对应 --dangerously-skip-permissions（谨慎使用）" },
 ];
 
 export interface AgyModelFamily {
@@ -221,10 +265,18 @@ export function stripEffortSuffix(model: string): {
 }
 
 export const EFFORT_LEVELS = [
-  { value: "", label: "Effort: Default" },
-  { value: "low", label: "Effort: Low" },
-  { value: "medium", label: "Effort: Medium" },
-  { value: "high", label: "Effort: High" },
-  { value: "xhigh", label: "Effort: Extra High" },
-  { value: "max", label: "Effort: Max" },
+  { value: "", label: "Default" },
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+  { value: "xhigh", label: "Extra High" },
+  { value: "max", label: "Max" },
 ];
+
+export const DEFAULT_COMPUTER_USE_CONFIG: ComputerUseConfig = {
+  enabled: false,
+  desktopControl: true,
+  browserUse: true,
+  accessMode: "any",
+  allowedApps: ["notepad.exe", "chrome.exe", "msedge.exe", "code.exe", "explorer.exe"],
+};

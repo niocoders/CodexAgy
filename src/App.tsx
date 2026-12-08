@@ -2,25 +2,30 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "./api";
+import { AutomationsView } from "./components/AutomationsView";
 import { AuxDrawer, type AuxTab } from "./components/AuxDrawer";
 import { ChatPane } from "./components/ChatPane";
 import { CliSetupModal } from "./components/CliSetupModal";
-import { Sidebar } from "./components/Sidebar";
-import { UpdateModal } from "./components/UpdateModal";
-import type {
-  AgyModelFamily,
-  AppVersionInfo,
-  ChatMessage,
-  CliStatus,
-  ExecutionMode,
-  InstallLogEvent,
-  PersistedState,
-  ProjectRecord,
-  ThreadRecord,
-  ToolStepRecord,
-  TurnEvent,
-  UpdateInfo,
-  UpdateProgressEvent,
+import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
+import { Sidebar, type CodexNavView } from "./components/Sidebar";
+import { SkillsView } from "./components/SkillsView";
+import {
+  DEFAULT_COMPUTER_USE_CONFIG,
+  type AgyModelFamily,
+  type AppVersionInfo,
+  type AutomationRecord,
+  type ChatMessage,
+  type CliStatus,
+  type ComputerUseConfig,
+  type ExecutionMode,
+  type InstallLogEvent,
+  type PersistedState,
+  type ProjectRecord,
+  type ThreadRecord,
+  type ToolStepRecord,
+  type TurnEvent,
+  type UpdateInfo,
+  type UpdateProgressEvent,
 } from "./types";
 
 function makeId(): string {
@@ -46,10 +51,17 @@ export const App: React.FC = () => {
     defaultMode: "auto",
     defaultSandbox: true,
     theme: "dark",
+    updateRepo: "niocoders/CodexAgy",
+    preferredEditor: "vscode",
+    computerUse: DEFAULT_COMPUTER_USE_CONFIG,
+    automations: [],
     projects: [],
     threads: [],
   });
+  const [activeNav, setActiveNav] = useState<CodexNavView>("threads");
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [homeProjectId, setHomeProjectId] = useState<string | null>(null);
+
   const [cliStatus, setCliStatus] = useState<CliStatus | null>(null);
   const [models, setModels] = useState<AgyModelFamily[]>([]);
   const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
@@ -60,14 +72,19 @@ export const App: React.FC = () => {
   const [installError, setInstallError] = useState<string | null>(null);
   const [installLogs, setInstallLogs] = useState<InstallLogEvent[]>([]);
 
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  // Minimalist home: right drawer closed by default until user clicks Changes
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [auxTab, setAuxTab] = useState<AuxTab>("changes");
+  const [dirtyFileCount, setDirtyFileCount] = useState(0);
+
   const [rawEvents, setRawEvents] = useState<string[]>([]);
   const [lastCommandPreview, setLastCommandPreview] = useState<string | null>(null);
 
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+
   const [versionInfo, setVersionInfo] = useState<AppVersionInfo | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
-  const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
@@ -121,7 +138,6 @@ export const App: React.FC = () => {
     }
   }, [refreshModelsAndStatus]);
 
-  // Initial bootstrap: load state, detect agy, auto-install if missing
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -129,12 +145,10 @@ export const App: React.FC = () => {
         const loaded = await api.loadPersistedState();
         if (!mounted) return;
         setPersisted(loaded);
-        if (loaded.threads.length > 0) {
-          const sorted = [...loaded.threads].sort((a, b) =>
-            b.updatedAt.localeCompare(a.updatedAt)
-          );
-          setActiveThreadId(sorted[0].id);
+        if (loaded.projects.length > 0) {
+          setHomeProjectId(loaded.projects[0].id);
         }
+        // Keep Home Screen clean on launch (activeThreadId remains null so user starts at "What are we building?")
 
         const st = await refreshModelsAndStatus();
         if (!mounted) return;
@@ -158,17 +172,6 @@ export const App: React.FC = () => {
     };
   }, [refreshModelsAndStatus, triggerAutoInstall]);
 
-  // Listen for OTA update download progress
-  useEffect(() => {
-    const unlistenPromise = listen<UpdateProgressEvent>("codex://update-progress", (ev) => {
-      setUpdateProgress(ev.payload);
-    });
-    return () => {
-      unlistenPromise.then((fn) => fn());
-    };
-  }, []);
-
-  // Listen for auto-install logs
   useEffect(() => {
     const unlistenPromise = listen<InstallLogEvent>("agy://install-log", (ev) => {
       setInstallLogs((prev) => [...prev.slice(-200), ev.payload]);
@@ -178,7 +181,15 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Listen for streaming agy turn events
+  useEffect(() => {
+    const unlistenPromise = listen<UpdateProgressEvent>("codex://update-progress", (ev) => {
+      setUpdateProgress(ev.payload);
+    });
+    return () => {
+      unlistenPromise.then((fn) => fn());
+    };
+  }, []);
+
   useEffect(() => {
     const unlistenPromise = listen<TurnEvent>("agy://turn-event", (ev) => {
       const p = ev.payload;
@@ -193,10 +204,7 @@ export const App: React.FC = () => {
       setPersisted((prev) => {
         const threads = prev.threads.map((th) => {
           if (th.id !== p.threadId) return th;
-          let updatedConvId = th.agyConversationId;
-          if (p.conversationId) {
-            updatedConvId = p.conversationId;
-          }
+          const updatedConvId = p.conversationId ?? th.agyConversationId;
 
           const messages = th.messages.map((msg) => {
             if (msg.id !== p.messageId) return msg;
@@ -259,43 +267,40 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load workspace files when active thread changes
   useEffect(() => {
-    if (!activeThread?.workspacePath) {
+    const targetPath =
+      activeThread?.workspacePath ??
+      persisted.projects.find((p) => p.id === homeProjectId)?.path ??
+      null;
+    if (!targetPath) {
       setWorkspaceFiles([]);
       return;
     }
     api
-      .listWorkspaceFiles(activeThread.workspacePath)
+      .listWorkspaceFiles(targetPath)
       .then(setWorkspaceFiles)
       .catch(() => setWorkspaceFiles([]));
-  }, [activeThread?.id, activeThread?.workspacePath]);
+  }, [activeThread?.id, activeThread?.workspacePath, homeProjectId, persisted.projects]);
 
-  const handleAddProject = async () => {
+  const handleAddProject = async (): Promise<string | null> => {
     const selected = await openDialog({
       directory: true,
       multiple: false,
       title: "选择本地项目目录 (Codex Workspace)",
     });
-    if (!selected || typeof selected !== "string") return;
+    if (!selected || typeof selected !== "string") return null;
 
-    const existing = persisted.projects.find(
+    const existing = persistedRef.current.projects.find(
       (p) => p.path.toLowerCase() === selected.toLowerCase()
     );
     if (existing) {
-      const existingThread = persisted.threads.find((t) => t.projectId === existing.id);
-      if (existingThread) {
-        setActiveThreadId(existingThread.id);
-        return;
-      }
-      handleCreateThread(existing.id);
-      return;
+      setHomeProjectId(existing.id);
+      return existing.id;
     }
 
     const parts = selected.replace(/[/\\]+$/, "").split(/[/\\]/);
     const name = parts[parts.length - 1] || selected;
     const projId = makeId();
-    const threadId = makeId();
     const now = new Date().toISOString();
 
     const newProj: ProjectRecord = {
@@ -305,30 +310,42 @@ export const App: React.FC = () => {
       extraDirs: [],
       createdAt: now,
     };
-    const newThread: ThreadRecord = {
-      id: threadId,
-      projectId: projId,
-      workspacePath: selected,
-      isWorktree: false,
-      title: "新会话",
+
+    persistState({
+      ...persistedRef.current,
+      projects: [newProj, ...persistedRef.current.projects],
+    });
+    setHomeProjectId(projId);
+    return projId;
+  };
+
+  const createThreadRecord = (
+    projectId: string,
+    workspacePath: string,
+    isWorktree: boolean,
+    title: string,
+    overrides?: Partial<ThreadRecord>
+  ): ThreadRecord => {
+    const now = new Date().toISOString();
+    return {
+      id: makeId(),
+      projectId,
+      workspacePath,
+      isWorktree,
+      pinned: false,
+      computerUse: persistedRef.current.computerUse?.enabled ?? false,
+      title,
       agyConversationId: null,
-      model: persisted.defaultModel || models[0]?.id || "",
-      effort: persisted.defaultEffort || "",
-      mode: persisted.defaultMode || "auto",
-      sandbox: persisted.defaultSandbox,
+      model: persistedRef.current.defaultModel || models[0]?.id || "",
+      effort: persistedRef.current.defaultEffort || "",
+      mode: persistedRef.current.defaultMode || "auto",
+      sandbox: persistedRef.current.defaultSandbox,
       jsonSchema: null,
       messages: [],
       totalUsage: emptyUsage(),
       updatedAt: now,
+      ...overrides,
     };
-
-    const next: PersistedState = {
-      ...persisted,
-      projects: [newProj, ...persisted.projects],
-      threads: [newThread, ...persisted.threads],
-    };
-    persistState(next);
-    setActiveThreadId(threadId);
   };
 
   const handleCreateThread = (
@@ -337,28 +354,20 @@ export const App: React.FC = () => {
     isWorktree = false,
     titlePrefix = "新会话"
   ) => {
-    const proj = persisted.projects.find((p) => p.id === projectId);
+    const proj = persistedRef.current.projects.find((p) => p.id === projectId);
     if (!proj) return;
-    const now = new Date().toISOString();
-    const threadId = makeId();
-    const newThread: ThreadRecord = {
-      id: threadId,
+    const newThread = createThreadRecord(
       projectId,
-      workspacePath: workspacePath ?? proj.path,
+      workspacePath ?? proj.path,
       isWorktree,
-      title: titlePrefix,
-      agyConversationId: null,
-      model: persisted.defaultModel || models[0]?.id || "",
-      effort: persisted.defaultEffort || "",
-      mode: persisted.defaultMode || "auto",
-      sandbox: persisted.defaultSandbox,
-      jsonSchema: null,
-      messages: [],
-      totalUsage: emptyUsage(),
-      updatedAt: now,
-    };
-    persistState({ ...persisted, threads: [newThread, ...persisted.threads] });
-    setActiveThreadId(threadId);
+      titlePrefix
+    );
+    persistState({
+      ...persistedRef.current,
+      threads: [newThread, ...persistedRef.current.threads],
+    });
+    setActiveNav("threads");
+    setActiveThreadId(newThread.id);
   };
 
   const handleCreateWorktreeThread = async (proj: ProjectRecord, branchName: string) => {
@@ -371,8 +380,20 @@ export const App: React.FC = () => {
     const nextProjects = persisted.projects.filter((p) => p.id !== projectId);
     persistState({ ...persisted, projects: nextProjects, threads: nextThreads });
     if (activeThread && activeThread.projectId === projectId) {
-      setActiveThreadId(nextThreads[0]?.id ?? null);
+      setActiveThreadId(null);
     }
+    if (homeProjectId === projectId) {
+      setHomeProjectId(nextProjects[0]?.id ?? null);
+    }
+  };
+
+  const handleTogglePinThread = (threadId: string) => {
+    persistState({
+      ...persisted,
+      threads: persisted.threads.map((t) =>
+        t.id === threadId ? { ...t, pinned: !t.pinned } : t
+      ),
+    });
   };
 
   const handleForkThread = (thread: ThreadRecord) => {
@@ -381,11 +402,13 @@ export const App: React.FC = () => {
     const forked: ThreadRecord = {
       ...thread,
       id: newId,
+      pinned: false,
       title: `${thread.title} (Fork)`,
       updatedAt: now,
       messages: thread.messages.map((m) => ({ ...m, id: makeId() })),
     };
     persistState({ ...persisted, threads: [forked, ...persisted.threads] });
+    setActiveNav("threads");
     setActiveThreadId(newId);
   };
 
@@ -393,7 +416,7 @@ export const App: React.FC = () => {
     const nextThreads = persisted.threads.filter((t) => t.id !== threadId);
     persistState({ ...persisted, threads: nextThreads });
     if (activeThreadId === threadId) {
-      setActiveThreadId(nextThreads[0]?.id ?? null);
+      setActiveThreadId(null);
     }
   };
 
@@ -412,19 +435,18 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleSendPrompt = async (
+  const dispatchTurnToThread = async (
+    targetThread: ThreadRecord,
     prompt: string,
     opts: {
       model: string;
       effort: string;
       mode: ExecutionMode;
       sandbox: boolean;
+      computerUse: boolean;
       jsonSchema: string | null;
     }
   ) => {
-    if (!activeThread) return;
-
-    // Handle !command local workspace shell execution (Codex CLI feature)
     if (prompt.startsWith("!") && prompt.slice(1).trim().length > 0) {
       const cmd = prompt.slice(1).trim();
       const now = new Date().toISOString();
@@ -437,7 +459,7 @@ export const App: React.FC = () => {
         stderrNotices: [],
       };
       try {
-        const res = await api.runWorkspaceShell(activeThread.workspacePath, cmd);
+        const res = await api.runWorkspaceShell(targetThread.workspacePath, cmd);
         const body = [res.stdout, res.stderr].filter(Boolean).join("\n") || "(无输出)";
         const shellMsg: ChatMessage = {
           id: makeId(),
@@ -449,7 +471,7 @@ export const App: React.FC = () => {
           shellExitCode: res.exitCode,
         };
         const nextThreads = persistedRef.current.threads.map((t) =>
-          t.id === activeThread.id
+          t.id === targetThread.id
             ? {
                 ...t,
                 messages: [...t.messages, userMsg, shellMsg],
@@ -469,7 +491,7 @@ export const App: React.FC = () => {
           shellExitCode: 1,
         };
         const nextThreads = persistedRef.current.threads.map((t) =>
-          t.id === activeThread.id
+          t.id === targetThread.id
             ? { ...t, messages: [...t.messages, userMsg, errMsg] }
             : t
         );
@@ -478,21 +500,21 @@ export const App: React.FC = () => {
       return;
     }
 
-    const proj = persisted.projects.find((p) => p.id === activeThread.projectId);
+    const proj = persistedRef.current.projects.find((p) => p.id === targetThread.projectId);
     const now = new Date().toISOString();
     const pendingUserId = makeId();
     const titlePreview =
-      activeThread.messages.length === 0
-        ? prompt.split(/\r?\n/)[0].slice(0, 48) || activeThread.title
-        : activeThread.title;
+      targetThread.messages.length === 0
+        ? prompt.split(/\r?\n/)[0].slice(0, 48) || targetThread.title
+        : targetThread.title;
 
-    setRunningThreads((prev) => new Set(prev).add(activeThread.id));
+    setRunningThreads((prev) => new Set(prev).add(targetThread.id));
     setRawEvents([]);
 
     try {
       const assistantMsgId = await api.sendTurnPrompt({
-        threadId: activeThread.id,
-        workspacePath: activeThread.workspacePath,
+        threadId: targetThread.id,
+        workspacePath: targetThread.workspacePath,
         prompt,
         model: opts.model,
         effort: opts.effort,
@@ -501,13 +523,15 @@ export const App: React.FC = () => {
         agent: null,
         extraDirs: proj?.extraDirs ?? [],
         jsonSchema: opts.jsonSchema,
-        conversationId: activeThread.agyConversationId ?? null,
+        conversationId: targetThread.agyConversationId ?? null,
+        computerUse: opts.computerUse,
+        browserUse: persistedRef.current.computerUse?.browserUse ?? true,
       });
 
       setPersisted((prev) => ({
         ...prev,
         threads: prev.threads.map((t) => {
-          if (t.id !== activeThread.id) return t;
+          if (t.id !== targetThread.id) return t;
           return {
             ...t,
             title: titlePreview,
@@ -515,6 +539,7 @@ export const App: React.FC = () => {
             effort: opts.effort,
             mode: opts.mode,
             sandbox: opts.sandbox,
+            computerUse: opts.computerUse,
             jsonSchema: opts.jsonSchema,
             updatedAt: now,
             messages: [
@@ -544,7 +569,7 @@ export const App: React.FC = () => {
     } catch (err) {
       setRunningThreads((prev) => {
         const next = new Set(prev);
-        next.delete(activeThread.id);
+        next.delete(targetThread.id);
         return next;
       });
       const errMsg: ChatMessage = {
@@ -560,116 +585,206 @@ export const App: React.FC = () => {
       persistState({
         ...persistedRef.current,
         threads: persistedRef.current.threads.map((t) =>
-          t.id === activeThread.id ? { ...t, messages: [...t.messages, errMsg] } : t
+          t.id === targetThread.id ? { ...t, messages: [...t.messages, errMsg] } : t
         ),
       });
     }
   };
 
+  const handleSendFromHome = async (opts: {
+    prompt: string;
+    projectId: string | null;
+    useWorktree: boolean;
+    model: string;
+    effort: string;
+    mode: ExecutionMode;
+    sandbox: boolean;
+    computerUse: boolean;
+    jsonSchema: string | null;
+  }) => {
+    let projId = opts.projectId;
+    let workspacePath = "";
+    let isWt = false;
+
+    if (projId) {
+      const proj = persistedRef.current.projects.find((p) => p.id === projId);
+      if (proj) {
+        workspacePath = proj.path;
+        if (opts.useWorktree) {
+          const branch = `codex/task-${Date.now().toString().slice(-4)}`;
+          workspacePath = await api.createGitWorktree(proj.path, branch);
+          isWt = true;
+        }
+      }
+    } else {
+      // Fallback temporary desktop workspace if Computer Use ran without picking a repo
+      projId = "desktop-session";
+      workspacePath = ".";
+    }
+
+    const title = opts.prompt.split(/\r?\n/)[0].slice(0, 48) || "New thread";
+    const newThread = createThreadRecord(projId, workspacePath, isWt, title, {
+      model: opts.model,
+      effort: opts.effort,
+      mode: opts.mode,
+      sandbox: opts.sandbox,
+      computerUse: opts.computerUse,
+      jsonSchema: opts.jsonSchema,
+    });
+
+    const nextState: PersistedState = {
+      ...persistedRef.current,
+      threads: [newThread, ...persistedRef.current.threads],
+    };
+    persistState(nextState);
+    setActiveNav("threads");
+    setActiveThreadId(newThread.id);
+
+    await dispatchTurnToThread(newThread, opts.prompt, opts);
+  };
+
+  const handleRunAutomation = async (auto: AutomationRecord) => {
+    const proj = persistedRef.current.projects.find((p) => p.id === auto.projectId);
+    if (!proj) return;
+    const now = new Date().toISOString();
+    const updatedAutos = (persistedRef.current.automations ?? []).map((a) =>
+      a.id === auto.id ? { ...a, lastRunAt: now } : a
+    );
+    const th = createThreadRecord(proj.id, proj.path, false, `Auto: ${auto.name}`);
+    persistState({
+      ...persistedRef.current,
+      automations: updatedAutos,
+      threads: [th, ...persistedRef.current.threads],
+    });
+    setActiveNav("threads");
+    setActiveThreadId(th.id);
+    await dispatchTurnToThread(th, auto.prompt, {
+      model: th.model,
+      effort: th.effort,
+      mode: (th.mode as ExecutionMode) || "auto",
+      sandbox: th.sandbox,
+      computerUse: th.computerUse ?? false,
+      jsonSchema: th.jsonSchema ?? null,
+    });
+  };
+
   return (
     <div className="app-shell">
       <Sidebar
+        activeNav={activeNav}
+        onChangeNav={setActiveNav}
         projects={persisted.projects}
         threads={persisted.threads}
         activeThreadId={activeThreadId}
         runningThreadIds={runningThreads}
         cliStatus={cliStatus}
-        theme={persisted.theme}
-        appVersion={versionInfo?.currentVersion ?? "0.1.0"}
         updateInfo={updateInfo}
-        onAddProject={handleAddProject}
+        onNewThreadHome={() => {
+          setActiveNav("threads");
+          setActiveThreadId(null);
+        }}
+        onAddProject={() => {
+          handleAddProject().catch(console.error);
+        }}
         onRemoveProject={handleRemoveProject}
         onCreateThread={(pid) => handleCreateThread(pid)}
         onCreateWorktreeThread={handleCreateWorktreeThread}
-        onSelectThread={setActiveThreadId}
+        onSelectThread={(id) => {
+          setActiveNav("threads");
+          setActiveThreadId(id);
+        }}
+        onTogglePinThread={handleTogglePinThread}
         onForkThread={handleForkThread}
         onDeleteThread={handleDeleteThread}
-        onToggleTheme={() =>
-          persistState({
-            ...persisted,
-            theme: persisted.theme === "dark" ? "light" : "dark",
-          })
-        }
-        onOpenCliInspector={() => {
-          setAuxTab("cli");
-          setDrawerOpen(true);
-        }}
-        onOpenSetupModal={() => setSetupModalOpen(true)}
-        onOpenUpdateModal={() => {
-          setUpdateError(null);
-          setUpdateModalOpen(true);
-          setCheckingUpdate(true);
-          api
-            .checkAppUpdate(persisted.updateRepo)
-            .then(setUpdateInfo)
-            .catch((e) => setUpdateError(String(e)))
-            .finally(() => setCheckingUpdate(false));
+        onOpenSettings={() => {
+          setSettingsTab("general");
+          setSettingsOpen(true);
         }}
       />
 
-      <ChatPane
-        thread={activeThread}
-        cliStatus={cliStatus}
-        models={models}
-        workspaceFiles={workspaceFiles}
-        isRunning={activeThread ? runningThreads.has(activeThread.id) : false}
-        drawerOpen={drawerOpen}
-        onSendPrompt={handleSendPrompt}
-        onStopTurn={() => {
-          if (activeThread) {
-            api.stopTurn(activeThread.id).catch(() => {});
+      {activeNav === "automations" ? (
+        <AutomationsView
+          projects={persisted.projects}
+          automations={persisted.automations ?? []}
+          onSaveAutomations={(next) =>
+            persistState({ ...persisted, automations: next })
           }
-        }}
-        onUpdateThreadConfig={handleUpdateThreadConfig}
-        onToggleDrawer={() => setDrawerOpen((v) => !v)}
-        onLaunchTui={() => {
-          api
-            .launchAgyInteractiveTerminal(activeThread?.workspacePath)
-            .catch(console.error);
-        }}
-        onLaunchLogin={() => {
-          api
-            .launchAgyInteractiveTerminal(activeThread?.workspacePath)
-            .catch(console.error);
-        }}
-        onRefreshStatus={() => {
-          refreshModelsAndStatus().catch(console.error);
-        }}
-        onAddProject={handleAddProject}
-      />
+          onRunAutomation={handleRunAutomation}
+        />
+      ) : activeNav === "skills" ? (
+        <SkillsView
+          projects={persisted.projects}
+          activeProjectId={activeThread?.projectId ?? homeProjectId}
+          cliStatus={cliStatus}
+        />
+      ) : (
+        <>
+          <ChatPane
+            projects={persisted.projects}
+            selectedProjectId={homeProjectId}
+            thread={activeThread}
+            cliStatus={cliStatus}
+            models={models}
+            workspaceFiles={workspaceFiles}
+            isRunning={activeThread ? runningThreads.has(activeThread.id) : false}
+            drawerOpen={drawerOpen}
+            dirtyFileCount={dirtyFileCount}
+            computerUseGlobalEnabled={persisted.computerUse?.enabled ?? false}
+            defaultMode={(persisted.defaultMode as ExecutionMode) || "auto"}
+            defaultModel={persisted.defaultModel}
+            defaultEffort={persisted.defaultEffort}
+            defaultSandbox={persisted.defaultSandbox}
+            onSelectProjectForHome={setHomeProjectId}
+            onAddProject={handleAddProject}
+            onSendFromHome={handleSendFromHome}
+            onSendPrompt={(prompt, opts) => {
+              if (activeThread) {
+                dispatchTurnToThread(activeThread, prompt, opts);
+              }
+            }}
+            onStopTurn={() => {
+              if (activeThread) {
+                api.stopTurn(activeThread.id).catch(() => {});
+              }
+            }}
+            onUpdateThreadConfig={handleUpdateThreadConfig}
+            onToggleDrawer={() => setDrawerOpen((v) => !v)}
+            onLaunchTui={() => {
+              api
+                .launchAgyInteractiveTerminal(activeThread?.workspacePath)
+                .catch(console.error);
+            }}
+            onLaunchLogin={() => {
+              api
+                .launchAgyInteractiveTerminal(activeThread?.workspacePath)
+                .catch(console.error);
+            }}
+            onRefreshStatus={() => {
+              refreshModelsAndStatus().catch(console.error);
+            }}
+          />
 
-      <AuxDrawer
-        open={drawerOpen}
-        activeTab={auxTab}
-        onChangeTab={setAuxTab}
-        thread={activeThread}
-        cliStatus={cliStatus}
-        customAgyPath={persisted.customAgyPath ?? ""}
-        rawEvents={rawEvents}
-        lastCommandPreview={lastCommandPreview}
-        onSaveCustomAgyPath={async (path) => {
-          await refreshModelsAndStatus(path);
-          const reloaded = await api.loadPersistedState();
-          setPersisted(reloaded);
-        }}
-        onRunAutoInstall={triggerAutoInstall}
-        onLaunchLogin={async () => {
-          await api.launchAgyInteractiveTerminal(activeThread?.workspacePath);
-        }}
-        onRefreshCliStatus={async () => {
-          await refreshModelsAndStatus();
-        }}
-        onAskReviewDiff={(prompt) => {
-          if (!activeThread) return;
-          handleSendPrompt(prompt, {
-            model: activeThread.model,
-            effort: activeThread.effort,
-            mode: (activeThread.mode as ExecutionMode) || "auto",
-            sandbox: activeThread.sandbox,
-            jsonSchema: activeThread.jsonSchema ?? null,
-          });
-        }}
-      />
+          <AuxDrawer
+            open={drawerOpen && Boolean(activeThread && activeThread.messages.length > 0)}
+            activeTab={auxTab}
+            onChangeTab={setAuxTab}
+            onClose={() => setDrawerOpen(false)}
+            thread={activeThread}
+            onStatusCountChange={setDirtyFileCount}
+            onAskReviewDiff={(prompt) => {
+              if (!activeThread) return;
+              dispatchTurnToThread(activeThread, prompt, {
+                model: activeThread.model,
+                effort: activeThread.effort,
+                mode: (activeThread.mode as ExecutionMode) || "auto",
+                sandbox: activeThread.sandbox,
+                computerUse: activeThread.computerUse ?? false,
+                jsonSchema: activeThread.jsonSchema ?? null,
+              });
+            }}
+          />
+        </>
+      )}
 
       <CliSetupModal
         open={setupModalOpen}
@@ -686,16 +801,37 @@ export const App: React.FC = () => {
         onClose={() => setSetupModalOpen(false)}
       />
 
-      <UpdateModal
-        open={updateModalOpen}
+      <SettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        persisted={persisted}
+        cliStatus={cliStatus}
         versionInfo={versionInfo}
-        updateRepo={persisted.updateRepo || versionInfo?.defaultRepo || "niocoders/CodexAgy"}
         updateInfo={updateInfo}
-        checking={checkingUpdate}
-        downloading={downloadingUpdate}
-        progress={updateProgress}
-        error={updateError}
-        onChangeRepo={(repo) => persistState({ ...persisted, updateRepo: repo })}
+        checkingUpdate={checkingUpdate}
+        downloadingUpdate={downloadingUpdate}
+        updateProgress={updateProgress}
+        updateError={updateError}
+        rawEvents={rawEvents}
+        lastCommandPreview={lastCommandPreview}
+        activeWorkspacePath={activeThread?.workspacePath ?? null}
+        onUpdatePersisted={(patch) => persistState({ ...persisted, ...patch })}
+        onSaveComputerUse={async (cfg: ComputerUseConfig) => {
+          const saved = await api.saveComputerUseConfig(cfg);
+          setPersisted((prev) => ({ ...prev, computerUse: saved }));
+        }}
+        onSaveCustomAgyPath={async (path) => {
+          await refreshModelsAndStatus(path);
+          const reloaded = await api.loadPersistedState();
+          setPersisted(reloaded);
+        }}
+        onRunAutoInstall={triggerAutoInstall}
+        onLaunchLogin={async () => {
+          await api.launchAgyInteractiveTerminal(activeThread?.workspacePath);
+        }}
+        onRefreshCliStatus={async () => {
+          await refreshModelsAndStatus();
+        }}
         onCheckUpdate={async (repoOverride) => {
           setCheckingUpdate(true);
           setUpdateError(null);
@@ -725,7 +861,7 @@ export const App: React.FC = () => {
             setDownloadingUpdate(false);
           }
         }}
-        onClose={() => setUpdateModalOpen(false)}
+        onClose={() => setSettingsOpen(false)}
       />
     </div>
   );
