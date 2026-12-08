@@ -1,0 +1,105 @@
+name: Release Multi-OS Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+            portable_win: true
+          - platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+            portable_win: false
+          - platform: macos-latest
+            args: "--target x86_64-apple-darwin"
+            portable_win: false
+          - platform: ubuntu-22.04
+            args: ""
+            portable_win: false
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            unzip
+
+      - name: Install frontend dependencies & generate icons
+        run: |
+          npm ci
+          node scripts/generate-icons.mjs
+
+      - name: Build installers and upload to GitHub Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          releaseName: "CodexAgy ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          releaseBody: |
+            ## CodexAgy 跨平台安装包与在线升级
+
+            - **Windows**: 提供 `*-setup.exe`（NSIS 中文/英文安装程序，支持客户端内一键在线升级与自动重启）、`.msi` 安装包以及 `CodexAgy-windows-x64-portable.zip` 便携版
+            - **macOS**: 提供 Apple Silicon (`aarch64`) 与 Intel (`x64`) 原生 `.dmg` 镜像
+            - **Linux**: 提供 `.AppImage` 与 `.deb` 安装包
+
+            > 客户端首次启动会自动检测系统中的官方 Google Antigravity CLI (`agy`)，如缺失将自动调用官方脚本安装；所有模型请求均通过本地官方 `agy` 进程执行。
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Package and upload Windows portable zip
+        if: matrix.portable_win
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          $dir = "portable-win64"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "src-tauri\target\release\codex-agy.exe" "$dir\CodexAgy.exe" -Force
+          $zip = "CodexAgy-windows-x64-portable.zip"
+          Compress-Archive -Path "$dir\*" -DestinationPath $zip -Force
+          gh release upload $tag $zip --clobber
