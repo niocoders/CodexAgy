@@ -139,6 +139,7 @@ pub fn resolve_model_and_effort(
 pub fn build_agy_invocation(
     req: &SendPromptRequest,
     catalog: &[AgyModelFamily],
+    sandbox_supported: bool,
 ) -> BuiltAgyInvocation {
     let mut args: Vec<String> = Vec::new();
     let mut stdin_payload: Option<String> = None;
@@ -191,11 +192,17 @@ pub fn build_agy_invocation(
             args.push("accept-edits".to_string());
         }
         "auto" => {
-            args.push("--mode".to_string());
-            args.push("auto".to_string());
-            if req.sandbox {
-                args.push("--sandbox".to_string());
-                sandbox_added = true;
+            if sandbox_supported {
+                args.push("--mode".to_string());
+                args.push("auto".to_string());
+                if req.sandbox {
+                    args.push("--sandbox".to_string());
+                    sandbox_added = true;
+                }
+            } else {
+                // Gracefully fall back to accept-edits on Windows versions without 24H2 OS sandbox
+                args.push("--mode".to_string());
+                args.push("accept-edits".to_string());
             }
         }
         "full-bypass" => {
@@ -204,7 +211,7 @@ pub fn build_agy_invocation(
         _ => {}
     }
 
-    if req.sandbox && !sandbox_added {
+    if req.sandbox && sandbox_supported && !sandbox_added {
         args.push("--sandbox".to_string());
     }
 
@@ -489,12 +496,16 @@ pub async fn send_turn_prompt(
         .ok_or_else(|| "未检测到 Antigravity CLI (`agy`)，请先完成安装。".to_string())?;
 
     let catalog = state.models_catalog.lock().await.clone();
+    let sandbox_supported = {
+        let guard = state.persisted.lock().await;
+        !guard.sandbox_unavailable
+    };
     if req.computer_use {
         let mut cu_cfg = state.persisted.lock().await.computer_use.clone();
         cu_cfg.enabled = true;
         let _ = crate::computer_use::sync_agy_mcp_config(&cu_cfg);
     }
-    let invocation = build_agy_invocation(&req, &catalog);
+    let invocation = build_agy_invocation(&req, &catalog, sandbox_supported);
     let user_msg_id = Uuid::new_v4().to_string();
     let assistant_msg_id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
@@ -703,6 +714,13 @@ pub async fn send_turn_prompt(
                         continue;
                     }
                     if !is_stdout {
+                        if line.contains("--mode auto is not available")
+                            || line.contains("sandboxing on Windows requires")
+                            || line.contains("process security environments are not supported")
+                        {
+                            mark_sandbox_unavailable(&app_clone).await;
+                            continue;
+                        }
                         stderr_notices.push(line.clone());
                         let _ = app_clone.emit(
                             "agy://turn-event",
@@ -944,6 +962,16 @@ pub async fn send_turn_prompt(
     Ok(assistant_msg_id)
 }
 
+async fn mark_sandbox_unavailable(app: &AppHandle) {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let mut guard = state.persisted.lock().await;
+    if !guard.sandbox_unavailable {
+        guard.sandbox_unavailable = true;
+        let _ = save_state_to_disk(app, &guard);
+    }
+}
+
 async fn persist_conversation_id(app: &AppHandle, thread_id: &str, conversation_id: &str) {
     use tauri::Manager;
     let state = app.state::<AppState>();
@@ -1039,7 +1067,7 @@ mod tests {
         };
 
         // Combined variant slug + different effort resolves to exact non-conflicting variant slug without --effort
-        let inv = build_agy_invocation(&base_req, &catalog);
+        let inv = build_agy_invocation(&base_req, &catalog, true);
         assert!(inv.args.contains(&"-p".to_string()));
         assert!(inv.args.contains(&"stream-json".to_string()));
         assert!(inv.args.contains(&"--mode".to_string()));
@@ -1052,12 +1080,18 @@ mod tests {
         assert!(inv.args.contains(&"--conversation".to_string()));
         assert!(inv.args.contains(&"conv-123".to_string()));
 
+        // When OS sandbox is unsupported, auto falls back to accept-edits without --sandbox
+        let nosb_inv = build_agy_invocation(&base_req, &catalog, false);
+        assert!(nosb_inv.args.contains(&"accept-edits".to_string()));
+        assert!(!nosb_inv.args.contains(&"auto".to_string()));
+        assert!(!nosb_inv.args.contains(&"--sandbox".to_string()));
+
         // Exceeding family ceiling (`max` on gemini-4-neon) clamps cleanly to `xhigh`
         let max_req = SendPromptRequest {
             effort: "max".into(),
             ..base_req.clone()
         };
-        let max_inv = build_agy_invocation(&max_req, &catalog);
+        let max_inv = build_agy_invocation(&max_req, &catalog, true);
         assert!(max_inv.args.contains(&"gemini-4-neon-xhigh".to_string()));
         assert!(!max_inv.args.contains(&"--effort".to_string()));
 
@@ -1067,7 +1101,7 @@ mod tests {
             effort: "xhigh".into(),
             ..base_req.clone()
         };
-        let carbon_inv = build_agy_invocation(&carbon_req, &catalog);
+        let carbon_inv = build_agy_invocation(&carbon_req, &catalog, true);
         assert!(carbon_inv.args.contains(&"gemini-4-carbon-high".to_string()));
         assert!(!carbon_inv.args.contains(&"--effort".to_string()));
 
@@ -1077,7 +1111,7 @@ mod tests {
             effort: "high".into(),
             ..base_req.clone()
         };
-        let orch_inv = build_agy_invocation(&orch_req, &catalog);
+        let orch_inv = build_agy_invocation(&orch_req, &catalog, true);
         assert!(orch_inv.args.contains(&"gemini-pro-orchestrator".to_string()));
         assert!(!orch_inv.args.contains(&"--effort".to_string()));
 
@@ -1087,7 +1121,7 @@ mod tests {
             effort: "high".into(),
             ..base_req.clone()
         };
-        let def_inv = build_agy_invocation(&default_model_req, &catalog);
+        let def_inv = build_agy_invocation(&default_model_req, &catalog, true);
         assert!(!def_inv.args.contains(&"--model".to_string()));
         assert!(def_inv.args.contains(&"--effort".to_string()));
         assert!(def_inv.args.contains(&"high".to_string()));
@@ -1097,7 +1131,7 @@ mod tests {
             sandbox: false,
             ..base_req.clone()
         };
-        let bypass_inv = build_agy_invocation(&bypass_req, &catalog);
+        let bypass_inv = build_agy_invocation(&bypass_req, &catalog, true);
         assert!(bypass_inv
             .args
             .contains(&"--dangerously-skip-permissions".to_string()));
@@ -1107,7 +1141,7 @@ mod tests {
             browser_use: false,
             ..base_req
         };
-        let cu_inv = build_agy_invocation(&cu_req, &catalog);
+        let cu_inv = build_agy_invocation(&cu_req, &catalog, true);
         assert!(cu_inv.args.contains(&"--settings".to_string()));
         let settings_str = cu_inv
             .args

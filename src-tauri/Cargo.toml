@@ -1,6 +1,6 @@
 [package]
 name = "codex-agy"
-version = "0.2.0"
+version = "0.2.1"
 description = "Codex Desktop Client powered by official Antigravity CLI (agy)"
 authors = ["CodexAgy"]
 license = "MIT"

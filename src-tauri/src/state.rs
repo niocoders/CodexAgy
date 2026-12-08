@@ -161,6 +161,8 @@ pub struct PersistedState {
     #[serde(default = "default_editor")]
     pub preferred_editor: String,
     #[serde(default)]
+    pub sandbox_unavailable: bool,
+    #[serde(default)]
     pub computer_use: ComputerUseConfig,
     #[serde(default)]
     pub automations: Vec<AutomationRecord>,
@@ -180,6 +182,7 @@ impl Default for PersistedState {
             theme: "dark".to_string(),
             update_repo: default_update_repo(),
             preferred_editor: default_editor(),
+            sandbox_unavailable: false,
             computer_use: ComputerUseConfig::default(),
             automations: Vec::new(),
             projects: Vec::new(),

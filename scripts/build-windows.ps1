@@ -37,7 +37,16 @@ if ($wv) {
     Copy-Item $wv.FullName "$relDir\WebView2Loader.dll" -Force
 }
 
-& "$root\node_modules\.bin\tauri.cmd" build --bundles nsis
+if ($useGnullvm -and $wv) {
+    $overridePath = "$relDir\gnullvm-bundle.json"
+    [System.IO.File]::WriteAllText(
+        $overridePath,
+        '{"bundle":{"resources":{"target/release/WebView2Loader.dll":"WebView2Loader.dll"}}}'
+    )
+    & "$root\node_modules\.bin\tauri.cmd" build --bundles nsis -c $overridePath
+} else {
+    & "$root\node_modules\.bin\tauri.cmd" build --bundles nsis
+}
 
 Write-Host "[CodexAgy] 5/5 Assembling release-windows (Setup + Portable)..."
 $outDir = "$root\release-windows"
@@ -61,6 +70,7 @@ if ($wv) {
     Copy-Item $wv.FullName "$outDir\WebView2Loader.dll" -Force
 }
 
+Remove-Item "$outDir\*-setup.exe" -Force -ErrorAction SilentlyContinue
 $nsisFiles = Get-ChildItem "$relDir\bundle\nsis\*-setup.exe" -ErrorAction SilentlyContinue
 foreach ($f in $nsisFiles) {
     Copy-Item $f.FullName (Join-Path $outDir $f.Name) -Force
