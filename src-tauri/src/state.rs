@@ -146,6 +146,10 @@ fn default_editor() -> String {
     "code".to_string()
 }
 
+fn default_language() -> String {
+    "auto".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedState {
@@ -156,6 +160,12 @@ pub struct PersistedState {
     pub default_mode: String,
     pub default_sandbox: bool,
     pub theme: String,
+    #[serde(default = "default_language")]
+    pub language: String, // "auto" | "zh" | "en"
+    #[serde(default)]
+    pub default_use_worktree: bool,
+    #[serde(default)]
+    pub default_json_schema: Option<String>,
     #[serde(default = "default_update_repo")]
     pub update_repo: String,
     #[serde(default = "default_editor")]
@@ -180,6 +190,9 @@ impl Default for PersistedState {
             default_mode: "auto".to_string(),
             default_sandbox: true,
             theme: "dark".to_string(),
+            language: default_language(),
+            default_use_worktree: false,
+            default_json_schema: None,
             update_repo: default_update_repo(),
             preferred_editor: default_editor(),
             sandbox_unavailable: false,

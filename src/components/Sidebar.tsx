@@ -15,11 +15,13 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react";
+import type { I18nStrings } from "../i18n";
 import type { CliStatus, ProjectRecord, ThreadRecord, UpdateInfo } from "../types";
 
 export type CodexNavView = "threads" | "automations" | "skills";
 
 interface Props {
+  t: I18nStrings;
   activeNav: CodexNavView;
   onChangeNav: (nav: CodexNavView) => void;
   projects: ProjectRecord[];
@@ -41,6 +43,7 @@ interface Props {
 }
 
 export const Sidebar: React.FC<Props> = ({
+  t,
   activeNav,
   onChangeNav,
   projects,
@@ -113,24 +116,26 @@ export const Sidebar: React.FC<Props> = ({
             {th.computerUse && (
               <span style={{ color: "var(--accent)", fontSize: 10 }}>computer</span>
             )}
-            <span>{th.messages.length} msg</span>
+            <span>
+              {th.messages.length} {t.msgUnit}
+            </span>
           </div>
         </div>
         <div className="thread-hover-actions" onClick={(e) => e.stopPropagation()}>
           <button
             className="icon-btn"
             onClick={() => onTogglePinThread(th.id)}
-            title={th.pinned ? "取消置顶" : "置顶会话"}
+            title={th.pinned ? t.unpinThread : t.pinThread}
           >
             <Pin size={11} color={th.pinned ? "var(--accent)" : undefined} />
           </button>
-          <button className="icon-btn" onClick={() => onForkThread(th)} title="分叉 (Fork)">
+          <button className="icon-btn" onClick={() => onForkThread(th)} title={t.forkThread}>
             <GitFork size={11} />
           </button>
           <button
             className="icon-btn"
             onClick={() => onDeleteThread(th.id)}
-            title="删除线程"
+            title={t.deleteThread}
           >
             <Trash2 size={11} />
           </button>
@@ -151,14 +156,14 @@ export const Sidebar: React.FC<Props> = ({
             </svg>
             <span>Codex</span>
           </div>
-          <button className="icon-btn" onClick={onAddProject} title="添加本地项目文件夹">
+          <button className="icon-btn" onClick={onAddProject} title={t.addProjectTitle}>
             <FolderPlus size={14} />
           </button>
         </div>
 
         <button className="new-thread-btn" onClick={onNewThreadHome}>
           <SquarePen size={14} />
-          <span>New thread</span>
+          <span>{t.newThread}</span>
         </button>
       </div>
 
@@ -169,7 +174,7 @@ export const Sidebar: React.FC<Props> = ({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <MessageSquare size={14} />
-            Threads
+            {t.navThreads}
           </span>
         </button>
         <button
@@ -178,7 +183,7 @@ export const Sidebar: React.FC<Props> = ({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <Clock size={14} />
-            Automations
+            {t.navAutomations}
           </span>
         </button>
         <button
@@ -187,7 +192,7 @@ export const Sidebar: React.FC<Props> = ({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <Sparkles size={14} />
-            Skills
+            {t.navSkills}
           </span>
         </button>
       </nav>
@@ -196,15 +201,15 @@ export const Sidebar: React.FC<Props> = ({
         {pinnedThreads.length > 0 && (
           <div className="project-group">
             <div className="sidebar-section-head">
-              <span>Pinned</span>
+              <span>{t.pinned}</span>
             </div>
             {pinnedThreads.map(renderThreadRow)}
           </div>
         )}
 
         <div className="sidebar-section-head">
-          <span>Projects</span>
-          <button className="icon-btn" onClick={onAddProject} title="打开项目目录">
+          <span>{t.projects}</span>
+          <button className="icon-btn" onClick={onAddProject} title={t.addProjectTitle}>
             <Plus size={12} />
           </button>
         </div>
@@ -218,7 +223,7 @@ export const Sidebar: React.FC<Props> = ({
               lineHeight: 1.5,
             }}
           >
-            暂无项目。点击右侧 <strong>+</strong> 或在首页输入区选择本地仓库即可开始。
+            {t.noProjectsHint}
           </div>
         ) : (
           projects.map((proj) => {
@@ -245,7 +250,7 @@ export const Sidebar: React.FC<Props> = ({
                         onChangeNav("threads");
                         onCreateThread(proj.id);
                       }}
-                      title="在此项目中新建线程"
+                      title={t.newProjectThread}
                     >
                       <Plus size={12} />
                     </button>
@@ -256,14 +261,14 @@ export const Sidebar: React.FC<Props> = ({
                         setWtBranch(`feat/task-${Math.floor(Math.random() * 900 + 100)}`);
                         setWtTargetProject(proj);
                       }}
-                      title="新建 Git Worktree 并行线程"
+                      title={t.newWorktreeThread}
                     >
                       <GitBranch size={12} />
                     </button>
                     <button
                       className="icon-btn"
                       onClick={() => onRemoveProject(proj.id)}
-                      title="从列表移除项目"
+                      title={t.removeProject}
                     >
                       <Trash2 size={11} />
                     </button>
@@ -280,9 +285,9 @@ export const Sidebar: React.FC<Props> = ({
       <div className="sidebar-footer">
         <button className="settings-footer-btn" onClick={onOpenSettings}>
           <Settings size={15} />
-          <span>Settings</span>
+          <span>{t.settings}</span>
           {updateInfo?.hasUpdate && (
-            <span className="update-badge-dot" title={`发现新版本 v${updateInfo.latestVersion}`} />
+            <span className="update-badge-dot" title={`${t.foundNewVersion} v${updateInfo.latestVersion}`} />
           )}
         </button>
 
@@ -315,14 +320,14 @@ export const Sidebar: React.FC<Props> = ({
       {wtTargetProject && (
         <div className="modal-backdrop">
           <div className="modal-card" style={{ maxWidth: 440 }}>
-            <strong style={{ fontSize: 14 }}>新建 Git Worktree 并行线程</strong>
+            <strong style={{ fontSize: 14 }}>{t.createWorktreeTitle}</strong>
             <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              为 <code>{wtTargetProject.name}</code> 创建独立 Worktree 目录，避免多任务代码冲突。
+              <code>{wtTargetProject.name}</code> · {t.createWorktreeDesc}
             </div>
             <input
               value={wtBranch}
               onChange={(e) => setWtBranch(e.target.value)}
-              placeholder="分支名称，例如 feat/auth-fix"
+              placeholder={t.branchPlaceholder}
               style={{
                 padding: "8px 10px",
                 borderRadius: 8,
@@ -333,11 +338,11 @@ export const Sidebar: React.FC<Props> = ({
             {wtErr && <div className="error-box">{wtErr}</div>}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <button className="secondary-btn" onClick={() => setWtTargetProject(null)}>
-                取消
+                {t.cancel}
               </button>
               <button className="primary-btn" disabled={wtBusy} onClick={submitWorktree}>
                 {wtBusy ? <Loader2 size={13} className="spin" /> : <GitBranch size={13} />}
-                创建并开始
+                {t.createAndStart}
               </button>
             </div>
           </div>

@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api";
+import { getDetectedTimeZone, type I18nStrings, type LanguagePref, type ResolvedLang } from "../i18n";
 import {
   DEFAULT_COMPUTER_USE_CONFIG,
   EXECUTION_MODES,
@@ -32,6 +33,8 @@ import {
 export type SettingsTab = "general" | "computer_use" | "cli" | "mcp" | "updates";
 
 interface Props {
+  lang: ResolvedLang;
+  t: I18nStrings;
   open: boolean;
   initialTab?: SettingsTab;
   persisted: PersistedState;
@@ -86,6 +89,8 @@ function parseQuotaBuckets(usage: Record<string, unknown> | null): QuotaBucket[]
 }
 
 export const SettingsModal: React.FC<Props> = ({
+  lang,
+  t,
   open,
   initialTab = "general",
   persisted,
@@ -111,6 +116,8 @@ export const SettingsModal: React.FC<Props> = ({
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const cu = persisted.computerUse ?? DEFAULT_COMPUTER_USE_CONFIG;
+  const detectedTz = getDetectedTimeZone();
+  const [schemaDraft, setSchemaDraft] = useState(persisted.defaultJsonSchema ?? "");
 
   const [newAllowedApp, setNewAllowedApp] = useState("");
   const [preview, setPreview] = useState<ScreenPreviewPayload | null>(null);
@@ -137,6 +144,7 @@ export const SettingsModal: React.FC<Props> = ({
     if (open) {
       setTab(initialTab);
       setPathDraft(persisted.customAgyPath ?? "");
+      setSchemaDraft(persisted.defaultJsonSchema ?? "");
       setRepoDraft(
         persisted.updateRepo || versionInfo?.defaultRepo || "niocoders/CodexAgy"
       );
@@ -178,7 +186,7 @@ export const SettingsModal: React.FC<Props> = ({
       <div className="settings-modal">
         <div className="settings-sidebar">
           <div style={{ padding: "4px 10px 10px", fontWeight: 600, fontSize: 13 }}>
-            Settings
+            {t.settingsTitle}
           </div>
           <button
             className={`settings-nav-btn ${tab === "general" ? "active" : ""}`}
@@ -186,7 +194,7 @@ export const SettingsModal: React.FC<Props> = ({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <Sliders size={14} />
-              General
+              {t.tabGeneral}
             </span>
           </button>
           <button
@@ -195,7 +203,7 @@ export const SettingsModal: React.FC<Props> = ({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <Monitor size={14} />
-              Computer use
+              {t.tabComputerUse}
             </span>
             {cu.enabled && <span className="dot ok" />}
           </button>
@@ -205,7 +213,7 @@ export const SettingsModal: React.FC<Props> = ({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <Activity size={14} />
-              Antigravity CLI
+              {t.tabCli}
             </span>
           </button>
           <button
@@ -214,7 +222,7 @@ export const SettingsModal: React.FC<Props> = ({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <Wrench size={14} />
-              MCP Servers
+              {t.tabMcp}
             </span>
           </button>
           <button
@@ -223,7 +231,7 @@ export const SettingsModal: React.FC<Props> = ({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <Sparkles size={14} />
-              Updates & About
+              {t.tabUpdates}
             </span>
             {updateInfo?.hasUpdate && <span className="dot ok" />}
           </button>
@@ -233,17 +241,17 @@ export const SettingsModal: React.FC<Props> = ({
           <div className="settings-header">
             <strong style={{ fontSize: 14.5 }}>
               {tab === "general"
-                ? "General"
+                ? t.tabGeneral
                 : tab === "computer_use"
-                  ? "Computer use"
+                  ? t.tabComputerUse
                   : tab === "cli"
-                    ? "Antigravity CLI (agy)"
+                    ? t.tabCli
                     : tab === "mcp"
-                      ? "MCP Servers"
-                      : "Updates & About"}
+                      ? t.tabMcp
+                      : t.tabUpdates}
             </strong>
             {!downloadingUpdate && (
-              <button className="icon-btn" onClick={onClose} title="关闭设置">
+              <button className="icon-btn" onClick={onClose} title={t.cancel}>
                 <X size={16} />
               </button>
             )}
@@ -254,9 +262,30 @@ export const SettingsModal: React.FC<Props> = ({
               <>
                 <div className="setting-row">
                   <div>
-                    <div style={{ fontWeight: 600 }}>界面主题 (Appearance)</div>
+                    <div style={{ fontWeight: 600 }}>{t.languageLabel}</div>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                      切换深色 Codex 黑曜石主题或浅色主题
+                      {t.languageDesc}
+                      {detectedTz ? ` (${detectedTz})` : ""}
+                    </div>
+                  </div>
+                  <select
+                    className="pill-select"
+                    value={persisted.language || "auto"}
+                    onChange={(e) =>
+                      onUpdatePersisted({ language: e.target.value as LanguagePref })
+                    }
+                  >
+                    <option value="auto">{t.languageAuto}</option>
+                    <option value="zh">简体中文</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{t.appearanceLabel}</div>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                      {t.appearanceDesc}
                     </div>
                   </div>
                   <select
@@ -266,16 +295,16 @@ export const SettingsModal: React.FC<Props> = ({
                       onUpdatePersisted({ theme: e.target.value as "dark" | "light" })
                     }
                   >
-                    <option value="dark">Dark</option>
-                    <option value="light">Light</option>
+                    <option value="dark">{t.themeDark}</option>
+                    <option value="light">{t.themeLight}</option>
                   </select>
                 </div>
 
                 <div className="setting-row">
                   <div>
-                    <div style={{ fontWeight: 600 }}>默认执行策略 (Default Approval Mode)</div>
+                    <div style={{ fontWeight: 600 }}>{t.modeLabel}</div>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                      新建线程时的默认权限级别
+                      {t.modeDesc}
                     </div>
                   </div>
                   <select
@@ -295,9 +324,9 @@ export const SettingsModal: React.FC<Props> = ({
 
                 <div className="setting-row">
                   <div>
-                    <div style={{ fontWeight: 600 }}>终端沙盒隔离 (--sandbox)</div>
+                    <div style={{ fontWeight: 600 }}>{t.sandboxLabel}</div>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                      默认启用 OS 容器沙盒约束本地命令执行
+                      {t.sandboxDesc}
                     </div>
                   </div>
                   <input
@@ -311,21 +340,76 @@ export const SettingsModal: React.FC<Props> = ({
 
                 <div className="setting-row">
                   <div>
-                    <div style={{ fontWeight: 600 }}>外部编辑器 (Open in Editor)</div>
+                    <div style={{ fontWeight: 600 }}>{t.worktreeDefaultLabel}</div>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                      点击线程顶栏 Open 时的默认外部工具
+                      {t.worktreeDefaultDesc}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(persisted.defaultUseWorktree)}
+                    onChange={(e) =>
+                      onUpdatePersisted({ defaultUseWorktree: e.target.checked })
+                    }
+                  />
+                </div>
+
+                <div className="setting-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{t.schemaLabel}</div>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                      {t.schemaDesc}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+                    <input
+                      value={schemaDraft}
+                      onChange={(e) => setSchemaDraft(e.target.value)}
+                      onBlur={() =>
+                        onUpdatePersisted({ defaultJsonSchema: schemaDraft.trim() || null })
+                      }
+                      placeholder='{"type":"object","properties":{"summary":{"type":"string"}}}'
+                      style={{
+                        flex: 1,
+                        padding: "6px 9px",
+                        borderRadius: 7,
+                        border: "1px solid var(--border-subtle)",
+                        background: "var(--bg-panel)",
+                        fontFamily: "var(--font-mono)",
+                        fontSize: 11.5,
+                      }}
+                    />
+                    {schemaDraft && (
+                      <button
+                        className="icon-btn"
+                        onClick={() => {
+                          setSchemaDraft("");
+                          onUpdatePersisted({ defaultJsonSchema: null });
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{t.editorLabel}</div>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                      {t.editorDesc}
                     </div>
                   </div>
                   <select
                     className="pill-select"
-                    value={persisted.preferredEditor || "code"}
+                    value={persisted.preferredEditor || "vscode"}
                     onChange={(e) =>
                       onUpdatePersisted({ preferredEditor: e.target.value })
                     }
                   >
                     <option value="vscode">VS Code</option>
                     <option value="cursor">Cursor</option>
-                    <option value="explorer">系统文件管理器</option>
+                    <option value="explorer">{t.openExplorer}</option>
                   </select>
                 </div>
               </>
@@ -335,9 +419,9 @@ export const SettingsModal: React.FC<Props> = ({
               <>
                 <div className="setting-row">
                   <div>
-                    <div style={{ fontWeight: 600 }}>启用 Computer Use 能力</div>
+                    <div style={{ fontWeight: 600 }}>{t.cuEnableLabel}</div>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                      通过内置 MCP 服务 (<code>codex-computer-use</code>) 让模型查看桌面屏幕、移动点击鼠标、输入文字与操作桌面应用。
+                      {t.cuEnableDesc}
                     </div>
                   </div>
                   <input
@@ -351,9 +435,9 @@ export const SettingsModal: React.FC<Props> = ({
 
                 <div className="setting-row">
                   <div>
-                    <div style={{ fontWeight: 600 }}>控制桌面应用 (Desktop Apps)</div>
+                    <div style={{ fontWeight: 600 }}>{t.cuDesktopLabel}</div>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                      允许截取桌面屏幕并发送鼠标/键盘事件（Windows 下目标应用需保持在桌面可见）。
+                      {t.cuDesktopDesc}
                     </div>
                   </div>
                   <input
@@ -368,9 +452,9 @@ export const SettingsModal: React.FC<Props> = ({
 
                 <div className="setting-row">
                   <div>
-                    <div style={{ fontWeight: 600 }}>浏览器自动化 (Browser Use)</div>
+                    <div style={{ fontWeight: 600 }}>{t.cuBrowserLabel}</div>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                      允许在开启 Computer Use 的线程中调用 Antigravity 原生 <code>browser_subagent</code> 操控浏览器。
+                      {t.cuBrowserDesc}
                     </div>
                   </div>
                   <input
@@ -386,9 +470,9 @@ export const SettingsModal: React.FC<Props> = ({
                 <div className="setting-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <div>
-                      <div style={{ fontWeight: 600 }}>允许操控的应用范围 (Always-Allowed Apps)</div>
+                      <div style={{ fontWeight: 600 }}>{t.cuAllowModeLabel}</div>
                       <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                        选择允许操控桌面任意可见窗口，或仅限白名单内的可执行程序
+                        {t.cuAllowModeDesc}
                       </div>
                     </div>
                     <select
@@ -401,8 +485,8 @@ export const SettingsModal: React.FC<Props> = ({
                         })
                       }
                     >
-                      <option value="any">允许任意桌面应用</option>
-                      <option value="allowlist">仅限白名单应用</option>
+                      <option value="any">{t.cuAllowAny}</option>
+                      <option value="allowlist">{t.cuAllowWhitelist}</option>
                     </select>
                   </div>
 
@@ -444,7 +528,7 @@ export const SettingsModal: React.FC<Props> = ({
                         <input
                           value={newAllowedApp}
                           onChange={(e) => setNewAllowedApp(e.target.value)}
-                          placeholder="输入进程名（例如 excel.exe）"
+                          placeholder={t.cuAddAppPlaceholder}
                           style={{
                             flex: 1,
                             padding: "5px 9px",
@@ -469,7 +553,7 @@ export const SettingsModal: React.FC<Props> = ({
                           }}
                         >
                           <Plus size={12} />
-                          添加
+                          {t.cuAddBtn}
                         </button>
                       </div>
                     </div>
@@ -479,9 +563,9 @@ export const SettingsModal: React.FC<Props> = ({
                 <div className="setting-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <div>
-                      <div style={{ fontWeight: 600 }}>实时桌面感知自检</div>
+                      <div style={{ fontWeight: 600 }}>{t.cuTestLabel}</div>
                       <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                        测试抓取当前主屏幕分辨率、可见窗口数与预览截图
+                        {t.cuTestDesc}
                       </div>
                     </div>
                     <button
@@ -501,7 +585,7 @@ export const SettingsModal: React.FC<Props> = ({
                       }}
                     >
                       {previewBusy ? <Loader2 size={12} className="spin" /> : <Monitor size={12} />}
-                      测试桌面截屏
+                      {t.cuTestBtn}
                     </button>
                   </div>
 
@@ -510,11 +594,10 @@ export const SettingsModal: React.FC<Props> = ({
                   {preview && (
                     <div style={{ marginTop: 8 }}>
                       <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginBottom: 6 }}>
-                        屏幕分辨率：{preview.screenWidth}×{preview.screenHeight}（缩放至{" "}
-                        {preview.imageWidth}×{preview.imageHeight}） · 可见窗口：{preview.windowCount} · 当前前台：
-                        {preview.foregroundWindow || "(桌面)"}
+                        {preview.screenWidth}×{preview.screenHeight} ({preview.imageWidth}×{preview.imageHeight}) ·{" "}
+                        {preview.windowCount} windows · {preview.foregroundWindow || "(Desktop)"}
                       </div>
-                      <img src={preview.dataUrl} alt="桌面截屏预览" className="cu-thumb" />
+                      <img src={preview.dataUrl} alt="Capture preview" className="cu-thumb" />
                     </div>
                   )}
                 </div>
@@ -712,10 +795,10 @@ export const SettingsModal: React.FC<Props> = ({
                 <div className="setting-row">
                   <div>
                     <div style={{ fontWeight: 600 }}>
-                      当前版本：<code>v{currentVersion}</code>
+                      {t.currentVersion}: <code>v{currentVersion}</code>
                     </div>
                     <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                      运行环境：{versionInfo?.platform}/{versionInfo?.arch} · 托管自 GitHub Releases
+                      {versionInfo?.platform}/{versionInfo?.arch} · GitHub Releases
                     </div>
                   </div>
                   <button
@@ -724,13 +807,13 @@ export const SettingsModal: React.FC<Props> = ({
                     onClick={() => onCheckUpdate(repoDraft)}
                   >
                     <RefreshCw size={12} className={checkingUpdate ? "spin" : ""} />
-                    {checkingUpdate ? "检查中..." : "检查最新版本"}
+                    {checkingUpdate ? t.checking : t.checkLatest}
                   </button>
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <label style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                    GitHub 更新仓库 (owner/repo)：
+                    {t.githubRepoLabel}
                   </label>
                   <div style={{ display: "flex", gap: 6 }}>
                     <input
@@ -755,7 +838,7 @@ export const SettingsModal: React.FC<Props> = ({
                         onCheckUpdate(clean);
                       }}
                     >
-                      应用并检查
+                      {t.applyAndCheck}
                     </button>
                   </div>
                 </div>
@@ -779,14 +862,16 @@ export const SettingsModal: React.FC<Props> = ({
                         {updateInfo.hasUpdate ? (
                           <>
                             <Download size={15} color="var(--accent)" />
-                            <span>发现新版本 v{updateInfo.latestVersion}</span>
+                            <span>
+                              {t.foundNewVersion} v{updateInfo.latestVersion}
+                            </span>
                           </>
                         ) : (
                           <>
                             <CheckCircle2 size={15} color="var(--accent)" />
                             <span>
                               {updateInfo.assetUrl
-                                ? `当前已是最新版本 (v${updateInfo.latestVersion})`
+                                ? `${t.alreadyLatest} (v${updateInfo.latestVersion})`
                                 : updateInfo.releaseName}
                             </span>
                           </>
@@ -802,14 +887,15 @@ export const SettingsModal: React.FC<Props> = ({
                           }}
                         >
                           <Copy size={12} />
-                          <span>{copiedUrl ? "已复制链接" : "复制 Release 链接"}</span>
+                          <span>{copiedUrl ? t.copiedLink : t.copyReleaseLink}</span>
                         </button>
                       )}
                     </div>
 
                     {updateInfo.assetName && (
                       <div style={{ fontSize: 12, fontFamily: "var(--font-mono)", color: "var(--text-secondary)" }}>
-                        适配安装包: {updateInfo.assetName}
+                        {lang === "zh" ? "适配安装包: " : "Asset: "}
+                        {updateInfo.assetName}
                         {sizeMb ? ` (${sizeMb} MB)` : ""}
                       </div>
                     )}
@@ -830,7 +916,7 @@ export const SettingsModal: React.FC<Props> = ({
                       disabled={downloadingUpdate}
                       onChange={(e) => setSilentInstall(e.target.checked)}
                     />
-                    静默快速安装并自动重启 (Windows NSIS `/S`)
+                    {t.silentNsisLabel}
                   </label>
                 )}
 
@@ -856,7 +942,7 @@ export const SettingsModal: React.FC<Props> = ({
                       onClick={() => onDownloadAndInstall(silentInstall)}
                     >
                       {downloadingUpdate ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
-                      {downloadingUpdate ? "正在下载并准备升级..." : "一键下载并在线升级"}
+                      {downloadingUpdate ? t.downloadingUpgrade : t.downloadAndUpgrade}
                     </button>
                   </div>
                 )}

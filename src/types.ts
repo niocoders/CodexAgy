@@ -88,6 +88,9 @@ export interface PersistedState {
   defaultMode: string;
   defaultSandbox: boolean;
   theme: "dark" | "light";
+  language?: "auto" | "zh" | "en";
+  defaultUseWorktree?: boolean;
+  defaultJsonSchema?: string | null;
   updateRepo?: string;
   preferredEditor?: string;
   computerUse?: ComputerUseConfig;

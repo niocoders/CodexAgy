@@ -1,8 +1,11 @@
 import React, { useState } from "react";
 import { Clock, Play, Plus, Trash2 } from "lucide-react";
+import type { I18nStrings, ResolvedLang } from "../i18n";
 import type { AutomationRecord, ProjectRecord } from "../types";
 
 interface Props {
+  lang: ResolvedLang;
+  t: I18nStrings;
   projects: ProjectRecord[];
   automations: AutomationRecord[];
   onSaveAutomations: (next: AutomationRecord[]) => void;
@@ -28,6 +31,8 @@ const PRESETS = [
 ];
 
 export const AutomationsView: React.FC<Props> = ({
+  lang,
+  t,
   projects,
   automations,
   onSaveAutomations,
@@ -62,20 +67,20 @@ export const AutomationsView: React.FC<Props> = ({
       <div className="view-container">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 20 }}>Automations</h2>
+            <h2 style={{ margin: 0, fontSize: 20 }}>{t.autoTitle}</h2>
             <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 4 }}>
-              配置可复用的项目后台巡检任务与定时自动化工作流，通过官方 <code>agy</code> CLI 在后台线程中执行。
+              {t.autoDesc}
             </div>
           </div>
         </div>
 
         <div className="codex-card">
-          <strong style={{ fontSize: 13.5 }}>新建自动化任务</strong>
+          <strong style={{ fontSize: 13.5 }}>{t.autoCreateTitle}</strong>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="任务名称，例如：每日安全与单测巡检"
+              placeholder={t.autoNamePlaceholder}
               style={{
                 flex: 1,
                 minWidth: 200,
@@ -91,7 +96,7 @@ export const AutomationsView: React.FC<Props> = ({
               onChange={(e) => setProjectId(e.target.value)}
             >
               {projects.length === 0 ? (
-                <option value="">请先添加项目</option>
+                <option value="">{t.selectFolder}</option>
               ) : (
                 projects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -105,18 +110,18 @@ export const AutomationsView: React.FC<Props> = ({
               value={intervalMinutes}
               onChange={(e) => setIntervalMinutes(Number(e.target.value))}
             >
-              <option value={0}>仅手动触发</option>
-              <option value={30}>每 30 分钟</option>
-              <option value={60}>每小时</option>
-              <option value={360}>每 6 小时</option>
-              <option value={1440}>每天一次</option>
+              <option value={0}>{lang === "zh" ? "仅手动触发" : "Manual only"}</option>
+              <option value={30}>{lang === "zh" ? "每 30 分钟" : "Every 30m"}</option>
+              <option value={60}>{lang === "zh" ? "每小时" : "Hourly"}</option>
+              <option value={360}>{lang === "zh" ? "每 6 小时" : "Every 6h"}</option>
+              <option value={1440}>{lang === "zh" ? "每天一次" : "Daily"}</option>
             </select>
           </div>
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             rows={3}
-            placeholder="输入自动化执行指令（例如：运行测试并整理失败原因）..."
+            placeholder={t.autoPromptPlaceholder}
             style={{
               padding: "8px 10px",
               borderRadius: 8,
@@ -147,7 +152,7 @@ export const AutomationsView: React.FC<Props> = ({
               onClick={handleCreate}
             >
               <Plus size={13} />
-              保存任务
+              {t.autoSaveBtn}
             </button>
           </div>
         </div>
@@ -155,7 +160,7 @@ export const AutomationsView: React.FC<Props> = ({
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {automations.length === 0 ? (
             <div className="codex-card" style={{ color: "var(--text-muted)", fontSize: 12.5 }}>
-              暂无已保存的自动化任务。可使用上方预设快速创建，或自定义巡检指令。
+              {t.autoEmpty}
             </div>
           ) : (
             automations.map((auto) => {
@@ -189,7 +194,7 @@ export const AutomationsView: React.FC<Props> = ({
                             )
                           }
                         />
-                        启用
+                        {t.autoEnabled}
                       </label>
                       <button
                         className="primary-btn"
@@ -198,7 +203,7 @@ export const AutomationsView: React.FC<Props> = ({
                         style={{ padding: "5px 11px" }}
                       >
                         <Play size={12} />
-                        立即运行
+                        {t.autoRunNow}
                       </button>
                       <button
                         className="icon-btn"

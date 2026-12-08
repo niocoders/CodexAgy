@@ -12,11 +12,13 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api";
+import type { I18nStrings } from "../i18n";
 import type { GitStatusSummary, ShellExecResult, ThreadRecord } from "../types";
 
 export type AuxTab = "changes" | "terminal";
 
 interface Props {
+  t: I18nStrings;
   open: boolean;
   activeTab: AuxTab;
   onChangeTab: (tab: AuxTab) => void;
@@ -77,6 +79,7 @@ function buildSplitRows(diffText: string): SplitRow[] {
 }
 
 export const AuxDrawer: React.FC<Props> = ({
+  t,
   open,
   activeTab,
   onChangeTab,
@@ -189,17 +192,17 @@ export const AuxDrawer: React.FC<Props> = ({
             onClick={() => onChangeTab("changes")}
           >
             <GitCompare size={13} />
-            Changes {gitStatus?.files.length ? `(${gitStatus.files.length})` : ""}
+            {t.changesBtn} {gitStatus?.files.length ? `(${gitStatus.files.length})` : ""}
           </button>
           <button
             className={`aux-tab ${activeTab === "terminal" ? "active" : ""}`}
             onClick={() => onChangeTab("terminal")}
           >
             <Terminal size={13} />
-            Terminal
+            {t.terminalTab}
           </button>
         </div>
-        <button className="icon-btn" onClick={onClose} title="收起面板">
+        <button className="icon-btn" onClick={onClose} title={t.closePanel}>
           <X size={15} />
         </button>
       </div>
@@ -208,7 +211,7 @@ export const AuxDrawer: React.FC<Props> = ({
         {activeTab === "changes" && (
           <>
             {!workspacePath ? (
-              <div style={{ color: "var(--text-muted)" }}>请先打开项目线程查看代码改动。</div>
+              <div style={{ color: "var(--text-muted)" }}>{t.noWorkspaceGit}</div>
             ) : (
               <>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -223,7 +226,7 @@ export const AuxDrawer: React.FC<Props> = ({
                         )}
                       </>
                     ) : (
-                      <span style={{ color: "var(--text-muted)" }}>非 Git 仓库</span>
+                      <span style={{ color: "var(--text-muted)" }}>{t.notGitRepo}</span>
                     )}
                   </div>
                   <div style={{ display: "flex", gap: 4 }}>
@@ -232,13 +235,13 @@ export const AuxDrawer: React.FC<Props> = ({
                       onClick={() =>
                         setDiffMode((m) => (m === "unified" ? "split" : "unified"))
                       }
-                      title={diffMode === "unified" ? "切换并排视图 (Split)" : "切换统一视图 (Unified)"}
+                      title={diffMode === "unified" ? "Split diff" : "Unified diff"}
                     >
                       {diffMode === "unified" ? <Columns2 size={13} /> : <Rows2 size={13} />}
                     </button>
                     <button className="secondary-btn" onClick={refreshGit} disabled={gitBusy}>
                       <RefreshCw size={12} className={gitBusy ? "spin" : ""} />
-                      刷新
+                      {t.refresh}
                     </button>
                     {gitStatus?.isRepo && gitStatus.files.length > 0 && (
                       <button
@@ -248,7 +251,7 @@ export const AuxDrawer: React.FC<Props> = ({
                           await refreshGit();
                         }}
                       >
-                        全部暂存
+                        {t.stageAll}
                       </button>
                     )}
                   </div>
@@ -270,7 +273,7 @@ export const AuxDrawer: React.FC<Props> = ({
                     >
                       {gitStatus.files.length === 0 ? (
                         <div style={{ padding: 8, color: "var(--text-muted)", fontSize: 12 }}>
-                          工作区干净，暂无未提交改动。
+                          {t.cleanRepo}
                         </div>
                       ) : (
                         gitStatus.files.map((f) => (
@@ -339,7 +342,7 @@ export const AuxDrawer: React.FC<Props> = ({
                     <div className="diff-viewer">
                       {!diffText ? (
                         <div style={{ padding: 12, color: "var(--text-muted)" }}>
-                          选择文件查看变更对比
+                          {t.selectFileDiff}
                         </div>
                       ) : diffMode === "split" ? (
                         <div className="diff-split-grid">
@@ -398,7 +401,7 @@ export const AuxDrawer: React.FC<Props> = ({
                               setReviseNote("");
                             }
                           }}
-                          placeholder={`对 ${selectedFile} 提修改意见...`}
+                          placeholder={t.revisePlaceholder}
                           style={{
                             flex: 1,
                             padding: "6px 9px",
@@ -427,7 +430,7 @@ export const AuxDrawer: React.FC<Props> = ({
                       <input
                         value={commitMsg}
                         onChange={(e) => setCommitMsg(e.target.value)}
-                        placeholder="Commit message..."
+                        placeholder={t.commitPlaceholder}
                         style={{
                           flex: 1,
                           padding: "6px 9px",
@@ -452,7 +455,7 @@ export const AuxDrawer: React.FC<Props> = ({
                         }}
                       >
                         <GitCommit size={13} />
-                        Commit
+                        {t.commitBtn}
                       </button>
                     </div>
                   </>
@@ -465,7 +468,7 @@ export const AuxDrawer: React.FC<Props> = ({
         {activeTab === "terminal" && (
           <>
             <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              工作区终端：{workspacePath || "未选择工作区"}
+              {t.workspaceTerminal}: {workspacePath || "-"}
             </div>
             <div style={{ display: "flex", gap: 6 }}>
               <input
@@ -475,7 +478,7 @@ export const AuxDrawer: React.FC<Props> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") runShell();
                 }}
-                placeholder="输入命令，例如 git status / npm test..."
+                placeholder={t.terminalPlaceholder}
                 style={{
                   flex: 1,
                   padding: "7px 9px",
@@ -487,13 +490,13 @@ export const AuxDrawer: React.FC<Props> = ({
                 }}
               />
               <button className="primary-btn" disabled={!workspacePath || shellBusy} onClick={runShell}>
-                运行
+                {t.runBtn}
               </button>
             </div>
 
             <div className="log-terminal" style={{ flex: 1, height: "auto", minHeight: 340 }}>
               {shellHistory.length === 0
-                ? "在上方输入命令并在当前工作区执行。"
+                ? t.terminalEmpty
                 : shellHistory.map((item, idx) => (
                     <div key={idx} style={{ marginBottom: 12 }}>
                       <div style={{ color: "var(--accent)", fontWeight: 600 }}>

@@ -2,24 +2,21 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowUp,
-  Braces,
   Check,
   ChevronDown,
   Copy,
   ExternalLink,
   Folder,
-  GitBranch,
   GitCompare,
   Loader2,
   Monitor,
-  Shield,
   Square,
   Terminal,
 } from "lucide-react";
 import { api } from "../api";
+import type { I18nStrings, ResolvedLang } from "../i18n";
 import {
   EFFORT_LEVELS,
-  EXECUTION_MODES,
   stripEffortSuffix,
   type AgyModelFamily,
   type CliStatus,
@@ -31,6 +28,8 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 import { ToolStepCard } from "./ToolStepCard";
 
 interface Props {
+  lang: ResolvedLang;
+  t: I18nStrings;
   projects: ProjectRecord[];
   selectedProjectId: string | null;
   thread: ThreadRecord | null;
@@ -45,6 +44,8 @@ interface Props {
   defaultModel: string;
   defaultEffort: string;
   defaultSandbox: boolean;
+  defaultUseWorktree: boolean;
+  defaultJsonSchema: string | null;
   onSelectProjectForHome: (projectId: string) => void;
   onAddProject: () => Promise<string | null>;
   onSendFromHome: (opts: {
@@ -77,18 +78,51 @@ interface Props {
   onRefreshStatus: () => void;
 }
 
-const SLASH_COMMANDS = [
-  {
-    cmd: "/review",
-    desc: "对当前 Git 改动执行代码审查",
-    expand: "请审查当前工作区的 Git 改动与未提交代码，找出潜在 Bug、边界条件与安全隐患。",
-  },
-  { cmd: "/plan ", desc: "制定分步实施方案 (/plan)", expand: null },
-  { cmd: "/boost ", desc: "开启深度多角度推理 (/boost)", expand: null },
-  { cmd: "/goal ", desc: "设定自主完成目标 (/goal)", expand: null },
-  { cmd: "/compact", desc: "压缩当前对话上下文 (/compact)", expand: null },
-  { cmd: "/learn ", desc: "沉淀项目规则或技能 (/learn)", expand: null },
-];
+function getSlashCommands(lang: ResolvedLang) {
+  if (lang === "zh") {
+    return [
+      {
+        cmd: "/review",
+        desc: "对当前 Git 改动执行代码审查",
+        expand: "请审查当前工作区的 Git 改动与未提交代码，找出潜在 Bug、边界条件与安全隐患。",
+      },
+      { cmd: "/plan ", desc: "制定分步实施方案 (/plan)", expand: null },
+      { cmd: "/boost ", desc: "开启深度多角度推理 (/boost)", expand: null },
+      { cmd: "/goal ", desc: "设定自主完成目标 (/goal)", expand: null },
+      { cmd: "/compact", desc: "压缩当前对话上下文 (/compact)", expand: null },
+      { cmd: "/learn ", desc: "沉淀项目规则或技能 (/learn)", expand: null },
+    ];
+  }
+  return [
+    {
+      cmd: "/review",
+      desc: "Review uncommitted Git changes",
+      expand: "Review uncommitted Git changes in this workspace and highlight potential bugs, edge cases, or security risks.",
+    },
+    { cmd: "/plan ", desc: "Create a step-by-step plan (/plan)", expand: null },
+    { cmd: "/boost ", desc: "Deep multi-angle reasoning (/boost)", expand: null },
+    { cmd: "/goal ", desc: "Run autonomous goal loop (/goal)", expand: null },
+    { cmd: "/compact", desc: "Compact conversation context (/compact)", expand: null },
+    { cmd: "/learn ", desc: "Save reusable rule or skill (/learn)", expand: null },
+  ];
+}
+
+function formatEffortName(effortVal: string, t: I18nStrings): string {
+  switch (effortVal) {
+    case "low":
+      return t.effortLow;
+    case "medium":
+      return t.effortMedium;
+    case "high":
+      return t.effortHigh;
+    case "xhigh":
+      return t.effortXHigh;
+    case "max":
+      return t.effortMax;
+    default:
+      return effortVal || t.effortDefault;
+  }
+}
 
 const ContextRing: React.FC<{ tokens: number }> = ({ tokens }) => {
   const max = 258_000;
@@ -129,6 +163,8 @@ const ContextRing: React.FC<{ tokens: number }> = ({ tokens }) => {
 };
 
 export const ChatPane: React.FC<Props> = ({
+  lang,
+  t,
   projects,
   selectedProjectId,
   thread,
@@ -143,6 +179,8 @@ export const ChatPane: React.FC<Props> = ({
   defaultModel,
   defaultEffort,
   defaultSandbox,
+  defaultUseWorktree,
+  defaultJsonSchema,
   onSelectProjectForHome,
   onAddProject,
   onSendFromHome,
@@ -155,16 +193,10 @@ export const ChatPane: React.FC<Props> = ({
   onRefreshStatus,
 }) => {
   const [input, setInput] = useState("");
-  const [homeUseWorktree, setHomeUseWorktree] = useState(false);
-  const [homeComputerUse, setHomeComputerUse] = useState(computerUseGlobalEnabled);
-  const [homeMode, setHomeMode] = useState<ExecutionMode>(defaultMode);
   const [homeModel, setHomeModel] = useState(defaultModel || models[0]?.id || "");
   const [homeEffort, setHomeEffort] = useState(defaultEffort);
-  const [homeSandbox, setHomeSandbox] = useState(defaultSandbox);
 
   const [openMenu, setOpenMenu] = useState(false);
-  const [showSchemaModal, setShowSchemaModal] = useState(false);
-  const [schemaDraft, setSchemaDraft] = useState("");
   const [copiedConv, setCopiedConv] = useState(false);
   const [selectedAcIdx, setSelectedAcIdx] = useState(0);
 
@@ -172,10 +204,6 @@ export const ChatPane: React.FC<Props> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const isHomeScreen = !thread || thread.messages.length === 0;
-
-  useEffect(() => {
-    setHomeComputerUse(computerUseGlobalEnabled);
-  }, [computerUseGlobalEnabled]);
 
   useEffect(() => {
     if (!homeModel && models[0]) {
@@ -198,29 +226,39 @@ export const ChatPane: React.FC<Props> = ({
         ? selectedFamily.defaultEffort
         : rawEffort;
 
-  const mode = thread ? ((thread.mode as ExecutionMode) || "auto") : homeMode;
-  const sandbox = thread ? thread.sandbox : homeSandbox;
-  const computerUse = thread ? Boolean(thread.computerUse) : homeComputerUse;
-  const jsonSchema = thread?.jsonSchema ?? null;
+  // Execution mode, sandbox, computer use, worktree, and JSON schema are managed in Settings
+  const mode = defaultMode;
+  const sandbox = defaultSandbox;
+  const computerUse = computerUseGlobalEnabled;
+  const jsonSchema = defaultJsonSchema;
 
   const availableEfforts = useMemo(() => {
-    if (!selectedFamily) return EFFORT_LEVELS;
+    if (!selectedFamily) {
+      return EFFORT_LEVELS.map((ef) => ({
+        value: ef.value,
+        label: ef.value ? `${t.effortPrefix}${formatEffortName(ef.value, t)}` : t.effortDefault,
+      }));
+    }
     if (selectedFamily.supportedEfforts.length === 0) return [];
     return [
-      { value: "", label: `Effort: ${selectedFamily.defaultEffort || "auto"}` },
+      {
+        value: "",
+        label: selectedFamily.defaultEffort
+          ? `${t.effortPrefix}${formatEffortName(selectedFamily.defaultEffort, t)}`
+          : t.effortDefault,
+      },
       ...EFFORT_LEVELS.filter(
         (ef) => ef.value !== "" && selectedFamily.supportedEfforts.includes(ef.value)
-      ),
+      ).map((ef) => ({
+        value: ef.value,
+        label: `${t.effortPrefix}${formatEffortName(ef.value, t)}`,
+      })),
     ];
-  }, [selectedFamily]);
+  }, [selectedFamily, t]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [thread?.id, thread?.messages.length, thread?.messages[thread.messages.length - 1]?.content]);
-
-  useEffect(() => {
-    setSchemaDraft(thread?.jsonSchema ?? "");
-  }, [thread?.id, thread?.jsonSchema]);
 
   const atMatch = useMemo(() => {
     const m = input.match(/(?:^|\s)@([^\s]*)$/);
@@ -232,16 +270,18 @@ export const ChatPane: React.FC<Props> = ({
     return input.toLowerCase();
   }, [input]);
 
+  const slashCommands = useMemo(() => getSlashCommands(lang), [lang]);
+
   const acItems = useMemo(() => {
     if (atMatch !== null) {
       const q = atMatch.toLowerCase();
       return workspaceFiles
         .filter((f) => f.toLowerCase().includes(q))
         .slice(0, 12)
-        .map((f) => ({ kind: "file" as const, label: f, desc: "工作区文件" }));
+        .map((f) => ({ kind: "file" as const, label: f, desc: t.workspaceFile }));
     }
     if (slashMatch !== null) {
-      return SLASH_COMMANDS.filter((s) => s.cmd.toLowerCase().startsWith(slashMatch)).map((s) => ({
+      return slashCommands.filter((s) => s.cmd.toLowerCase().startsWith(slashMatch)).map((s) => ({
         kind: "slash" as const,
         label: s.cmd,
         desc: s.desc,
@@ -249,7 +289,7 @@ export const ChatPane: React.FC<Props> = ({
       }));
     }
     return [];
-  }, [atMatch, slashMatch, workspaceFiles]);
+  }, [atMatch, slashMatch, workspaceFiles, slashCommands, t.workspaceFile]);
 
   useEffect(() => {
     setSelectedAcIdx(0);
@@ -296,7 +336,7 @@ export const ChatPane: React.FC<Props> = ({
     onSendFromHome({
       prompt: trimmed,
       projectId: projId,
-      useWorktree: homeUseWorktree,
+      useWorktree: defaultUseWorktree,
       model,
       effort,
       mode,
@@ -336,9 +376,6 @@ export const ChatPane: React.FC<Props> = ({
     } else {
       if (patch.model !== undefined) setHomeModel(patch.model);
       if (patch.effort !== undefined) setHomeEffort(patch.effort);
-      if (patch.mode !== undefined) setHomeMode(patch.mode as ExecutionMode);
-      if (patch.sandbox !== undefined) setHomeSandbox(patch.sandbox);
-      if (patch.computerUse !== undefined) setHomeComputerUse(patch.computerUse);
     }
   };
 
@@ -371,61 +408,37 @@ export const ChatPane: React.FC<Props> = ({
         onKeyDown={handleKeyDown}
         placeholder={
           !cliStatus?.installed
-            ? "正在安装官方 Antigravity CLI..."
+            ? t.installingCliPlaceholder
             : isHome
-              ? "Ask Codex anything — build features, review diffs, or control your computer..."
-              : "Follow up... (@file, /command, !shell, Shift+Enter newline)"
+              ? t.homePlaceholder
+              : t.followUpPlaceholder
         }
       />
 
       <div className="composer-toolbar">
         <div className="toolbar-controls">
           {isHome && (
-            <>
-              <select
-                className="pill-select"
-                value={selectedProjectId || projects[0]?.id || "__none__"}
-                onChange={async (e) => {
-                  if (e.target.value === "__add__") {
-                    await onAddProject();
-                  } else if (e.target.value !== "__none__") {
-                    onSelectProjectForHome(e.target.value);
-                  }
-                }}
-                title="选择项目工作区"
-              >
-                {projects.length === 0 && <option value="__none__">选择项目文件夹...</option>}
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-                <option value="__add__">+ 打开本地文件夹...</option>
-              </select>
-
-              <button
-                className={`pill-toggle ${homeUseWorktree ? "active" : ""}`}
-                onClick={() => setHomeUseWorktree((v) => !v)}
-                title="在隔离的 Git Worktree 分支中执行任务"
-              >
-                <GitBranch size={12} />
-                {homeUseWorktree ? "Worktree" : "Local"}
-              </button>
-            </>
+            <select
+              className="pill-select"
+              value={selectedProjectId || projects[0]?.id || "__none__"}
+              onChange={async (e) => {
+                if (e.target.value === "__add__") {
+                  await onAddProject();
+                } else if (e.target.value !== "__none__") {
+                  onSelectProjectForHome(e.target.value);
+                }
+              }}
+              title={t.selectFolder}
+            >
+              {projects.length === 0 && <option value="__none__">{t.selectFolder}</option>}
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+              <option value="__add__">{t.openLocalFolder}</option>
+            </select>
           )}
-
-          <select
-            className="pill-select"
-            value={mode}
-            onChange={(e) => updateControl({ mode: e.target.value as ExecutionMode })}
-            title="执行与权限策略"
-          >
-            {EXECUTION_MODES.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.short}
-              </option>
-            ))}
-          </select>
 
           <select
             className="pill-select"
@@ -443,9 +456,9 @@ export const ChatPane: React.FC<Props> = ({
                 updateControl({ model: nextModel });
               }
             }}
-            title="选择推理模型"
+            title={t.defaultModel}
           >
-            <option value="">Default model</option>
+            <option value="">{t.defaultModel}</option>
             {models.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
@@ -458,10 +471,10 @@ export const ChatPane: React.FC<Props> = ({
             value={effort}
             disabled={selectedFamily !== null && selectedFamily.supportedEfforts.length === 0}
             onChange={(e) => updateControl({ effort: e.target.value })}
-            title="推理强度 (--effort)"
+            title={t.effortDefault}
           >
             {selectedFamily && selectedFamily.supportedEfforts.length === 0 ? (
-              <option value="">Fixed</option>
+              <option value="">{t.effortFixed}</option>
             ) : (
               availableEfforts.map((ef) => (
                 <option key={ef.value} value={ef.value}>
@@ -470,39 +483,11 @@ export const ChatPane: React.FC<Props> = ({
               ))
             )}
           </select>
-
-          <button
-            className={`pill-toggle ${computerUse ? "active" : ""}`}
-            onClick={() => updateControl({ computerUse: !computerUse })}
-            title="开启 Computer Use（允许模型查看屏幕并操控桌面/浏览器）"
-          >
-            <Monitor size={12} />
-            Computer
-          </button>
-
-          {!isHome && (
-            <>
-              <button
-                className={`pill-toggle ${sandbox ? "active" : ""}`}
-                onClick={() => updateControl({ sandbox: !sandbox })}
-                title="切换 --sandbox 沙盒"
-              >
-                <Shield size={12} />
-              </button>
-              <button
-                className={`pill-toggle ${jsonSchema ? "active" : ""}`}
-                onClick={() => setShowSchemaModal(true)}
-                title="结构化 JSON Schema"
-              >
-                <Braces size={12} />
-              </button>
-            </>
-          )}
         </div>
 
         <div>
           {isRunning ? (
-            <button className="stop-circle-btn" onClick={onStopTurn} title="停止生成">
+            <button className="stop-circle-btn" onClick={onStopTurn} title={t.stopGen}>
               <Square size={12} />
             </button>
           ) : (
@@ -510,7 +495,7 @@ export const ChatPane: React.FC<Props> = ({
               className="send-circle-btn"
               disabled={!cliStatus?.installed || !input.trim()}
               onClick={handleSubmit}
-              title="发送"
+              title={t.send}
             >
               <ArrowUp size={15} />
             </button>
@@ -533,10 +518,10 @@ export const ChatPane: React.FC<Props> = ({
           <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
             <button className="primary-btn" onClick={onLaunchLogin} style={{ padding: "4px 10px" }}>
               <Terminal size={13} />
-              登录 agy
+              {t.loginAgy}
             </button>
             <button className="secondary-btn" onClick={onRefreshStatus} style={{ padding: "4px 10px" }}>
-              刷新
+              {t.refresh}
             </button>
           </div>
         </div>
@@ -551,7 +536,7 @@ export const ChatPane: React.FC<Props> = ({
                 <path d="M8 9l3.5 3L8 15" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                 <path d="M13 15h3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
               </svg>
-              <h1>What are we building?</h1>
+              <h1>{t.homeHeading}</h1>
             </div>
 
             {renderComposerCard(true)}
@@ -559,40 +544,31 @@ export const ChatPane: React.FC<Props> = ({
             <div className="starter-pills">
               <button
                 className="starter-pill"
-                onClick={() =>
-                  setInput("梳理当前项目的整体目录结构、核心入口与构建脚本。")
-                }
+                onClick={() => setInput(t.starterExplorePrompt)}
               >
                 <Folder size={13} />
-                探索代码库
+                {t.starterExplore}
               </button>
               <button
                 className="starter-pill"
-                onClick={() =>
-                  setInput("审查当前工作区的 Git 改动与未提交变更，指出潜在 Bug。")
-                }
+                onClick={() => setInput(t.starterReviewPrompt)}
               >
                 <GitCompare size={13} />
-                Review 改动
+                {t.starterReview}
               </button>
               <button
                 className="starter-pill"
-                onClick={() => {
-                  setHomeComputerUse(true);
-                  setInput("使用 Computer Use 截取当前桌面屏幕并告诉我屏幕上正在运行哪些主要窗口。");
-                }}
+                onClick={() => setInput(t.starterComputerPrompt)}
               >
                 <Monitor size={13} />
-                Computer Use 操控屏幕
+                {t.starterComputer}
               </button>
               <button
                 className="starter-pill"
-                onClick={() =>
-                  setInput("运行项目测试套件，检查并修复失败用例。")
-                }
+                onClick={() => setInput(t.starterTestsPrompt)}
               >
                 <Terminal size={13} />
-                运行测试与修复
+                {t.starterTests}
               </button>
             </div>
           </div>
@@ -633,7 +609,7 @@ export const ChatPane: React.FC<Props> = ({
                   onClick={() => setOpenMenu((v) => !v)}
                 >
                   <ExternalLink size={12} />
-                  Open
+                  {t.openBtn}
                   <ChevronDown size={12} />
                 </button>
                 {openMenu && (
@@ -663,7 +639,7 @@ export const ChatPane: React.FC<Props> = ({
                         api.openInExternalApp(thread.workspacePath, "explorer").catch(console.error);
                       }}
                     >
-                      系统文件管理器
+                      {t.openExplorer}
                     </button>
                     <button
                       className="dropdown-item"
@@ -672,7 +648,7 @@ export const ChatPane: React.FC<Props> = ({
                         onLaunchTui();
                       }}
                     >
-                      原生 agy TUI
+                      {t.openNativeTui}
                     </button>
                   </div>
                 )}
@@ -682,14 +658,18 @@ export const ChatPane: React.FC<Props> = ({
                 className="secondary-btn"
                 disabled={isRunning}
                 onClick={() =>
-                  onSendPrompt(
-                    "请检查当前工作区（包含 Git diff 和未提交变更），进行深入代码审查并指出潜在问题。",
-                    { model, effort, mode, sandbox, computerUse, jsonSchema }
-                  )
+                  onSendPrompt(t.starterReviewPrompt, {
+                    model,
+                    effort,
+                    mode,
+                    sandbox,
+                    computerUse,
+                    jsonSchema,
+                  })
                 }
               >
                 <GitCompare size={12} />
-                Review
+                {t.reviewBtn}
               </button>
 
               <button
@@ -697,7 +677,8 @@ export const ChatPane: React.FC<Props> = ({
                 onClick={onToggleDrawer}
                 style={drawerOpen ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
               >
-                Changes{dirtyFileCount > 0 ? ` (${dirtyFileCount})` : ""}
+                {t.changesBtn}
+                {dirtyFileCount > 0 ? ` (${dirtyFileCount})` : ""}
               </button>
             </div>
           </header>
@@ -777,7 +758,7 @@ export const ChatPane: React.FC<Props> = ({
                       <MarkdownRenderer content={msg.content} />
                     ) : runningThis ? (
                       <div style={{ color: "var(--text-muted)", fontSize: 13 }}>
-                        Thinking...
+                        {t.thinking}
                       </div>
                     ) : null}
 
@@ -820,49 +801,6 @@ export const ChatPane: React.FC<Props> = ({
 
           <div className="composer-wrap">{renderComposerCard(false)}</div>
         </>
-      )}
-
-      {showSchemaModal && (
-        <div className="modal-backdrop">
-          <div className="modal-card" style={{ maxWidth: 520 }}>
-            <strong style={{ fontSize: 14 }}>JSON Schema (`--json-schema`)</strong>
-            <textarea
-              value={schemaDraft}
-              onChange={(e) => setSchemaDraft(e.target.value)}
-              rows={6}
-              placeholder='{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
-              style={{
-                padding: 10,
-                borderRadius: 8,
-                border: "1px solid var(--border-strong)",
-                background: "var(--bg-code)",
-                fontFamily: "var(--font-mono)",
-                fontSize: 12,
-              }}
-            />
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button
-                className="secondary-btn"
-                onClick={() => {
-                  setSchemaDraft("");
-                  onUpdateThreadConfig({ jsonSchema: null });
-                  setShowSchemaModal(false);
-                }}
-              >
-                清空关闭
-              </button>
-              <button
-                className="primary-btn"
-                onClick={() => {
-                  onUpdateThreadConfig({ jsonSchema: schemaDraft.trim() || null });
-                  setShowSchemaModal(false);
-                }}
-              >
-                保存
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </main>
   );

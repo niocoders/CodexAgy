@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { Check, Plus, RefreshCw, Save, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../api";
+import type { I18nStrings } from "../i18n";
 import type { CliStatus, ProjectRecord, WorkspaceSkillInfo } from "../types";
 
 interface Props {
+  t: I18nStrings;
   projects: ProjectRecord[];
   activeProjectId: string | null;
   cliStatus: CliStatus | null;
 }
 
-export const SkillsView: React.FC<Props> = ({ projects, activeProjectId, cliStatus }) => {
+export const SkillsView: React.FC<Props> = ({ t, projects, activeProjectId, cliStatus }) => {
   const [selectedProjId, setSelectedProjId] = useState(activeProjectId || projects[0]?.id || "");
   const proj = projects.find((p) => p.id === selectedProjId) ?? projects[0] ?? null;
 
@@ -48,9 +50,9 @@ export const SkillsView: React.FC<Props> = ({ projects, activeProjectId, cliStat
       <div className="view-container">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 20 }}>Skills & AGENTS.md</h2>
+            <h2 style={{ margin: 0, fontSize: 20 }}>{t.skillsTitle}</h2>
             <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 4 }}>
-              管理仓库级 <code>AGENTS.md</code> 规范、工作区自定义技能（<code>.agents/skills/*/SKILL.md</code>）以及 <code>agy plugin</code>。
+              {t.skillsDesc}
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -60,7 +62,7 @@ export const SkillsView: React.FC<Props> = ({ projects, activeProjectId, cliStat
               onChange={(e) => setSelectedProjId(e.target.value)}
             >
               {projects.length === 0 ? (
-                <option value="">请先添加项目</option>
+                <option value="">{t.selectFolder}</option>
               ) : (
                 projects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -71,14 +73,14 @@ export const SkillsView: React.FC<Props> = ({ projects, activeProjectId, cliStat
             </select>
             <button className="secondary-btn" onClick={refresh}>
               <RefreshCw size={12} />
-              刷新
+              {t.refresh}
             </button>
           </div>
         </div>
 
         <div className="codex-card">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <strong style={{ fontSize: 13.5 }}>仓库指令文件 (AGENTS.md)</strong>
+            <strong style={{ fontSize: 13.5 }}>AGENTS.md</strong>
             <button
               className="primary-btn"
               disabled={!proj}
@@ -91,7 +93,7 @@ export const SkillsView: React.FC<Props> = ({ projects, activeProjectId, cliStat
               style={{ padding: "5px 11px" }}
             >
               {agentsSaved ? <Check size={12} /> : <Save size={12} />}
-              {agentsSaved ? "已保存" : "保存 AGENTS.md"}
+              {agentsSaved ? t.saved : t.saveAgentsBtn}
             </button>
           </div>
           <textarea
@@ -166,7 +168,7 @@ export const SkillsView: React.FC<Props> = ({ projects, activeProjectId, cliStat
               }}
             >
               <Plus size={13} />
-              创建 / 更新 Skill
+              {t.createSkillBtn}
             </button>
           </div>
 

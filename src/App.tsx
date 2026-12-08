@@ -9,6 +9,7 @@ import { CliSetupModal } from "./components/CliSetupModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar, type CodexNavView } from "./components/Sidebar";
 import { SkillsView } from "./components/SkillsView";
+import { getStrings, resolveLanguage } from "./i18n";
 import {
   DEFAULT_COMPUTER_USE_CONFIG,
   type AgyModelFamily,
@@ -50,6 +51,9 @@ export const App: React.FC = () => {
     defaultEffort: "",
     defaultMode: "auto",
     defaultSandbox: true,
+    defaultUseWorktree: false,
+    defaultJsonSchema: null,
+    language: "auto",
     theme: "dark",
     updateRepo: "niocoders/CodexAgy",
     preferredEditor: "vscode",
@@ -98,6 +102,9 @@ export const App: React.FC = () => {
     () => persisted.threads.find((t) => t.id === activeThreadId) ?? null,
     [persisted.threads, activeThreadId]
   );
+
+  const lang = useMemo(() => resolveLanguage(persisted.language), [persisted.language]);
+  const t = useMemo(() => getStrings(lang), [lang]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", persisted.theme);
@@ -671,6 +678,7 @@ export const App: React.FC = () => {
   return (
     <div className="app-shell">
       <Sidebar
+        t={t}
         activeNav={activeNav}
         onChangeNav={setActiveNav}
         projects={persisted.projects}
@@ -704,6 +712,8 @@ export const App: React.FC = () => {
 
       {activeNav === "automations" ? (
         <AutomationsView
+          lang={lang}
+          t={t}
           projects={persisted.projects}
           automations={persisted.automations ?? []}
           onSaveAutomations={(next) =>
@@ -713,6 +723,7 @@ export const App: React.FC = () => {
         />
       ) : activeNav === "skills" ? (
         <SkillsView
+          t={t}
           projects={persisted.projects}
           activeProjectId={activeThread?.projectId ?? homeProjectId}
           cliStatus={cliStatus}
@@ -720,6 +731,8 @@ export const App: React.FC = () => {
       ) : (
         <>
           <ChatPane
+            lang={lang}
+            t={t}
             projects={persisted.projects}
             selectedProjectId={homeProjectId}
             thread={activeThread}
@@ -734,6 +747,8 @@ export const App: React.FC = () => {
             defaultModel={persisted.defaultModel}
             defaultEffort={persisted.defaultEffort}
             defaultSandbox={persisted.defaultSandbox}
+            defaultUseWorktree={Boolean(persisted.defaultUseWorktree)}
+            defaultJsonSchema={persisted.defaultJsonSchema ?? null}
             onSelectProjectForHome={setHomeProjectId}
             onAddProject={handleAddProject}
             onSendFromHome={handleSendFromHome}
@@ -765,6 +780,7 @@ export const App: React.FC = () => {
           />
 
           <AuxDrawer
+            t={t}
             open={drawerOpen && Boolean(activeThread && activeThread.messages.length > 0)}
             activeTab={auxTab}
             onChangeTab={setAuxTab}
@@ -776,10 +792,10 @@ export const App: React.FC = () => {
               dispatchTurnToThread(activeThread, prompt, {
                 model: activeThread.model,
                 effort: activeThread.effort,
-                mode: (activeThread.mode as ExecutionMode) || "auto",
-                sandbox: activeThread.sandbox,
-                computerUse: activeThread.computerUse ?? false,
-                jsonSchema: activeThread.jsonSchema ?? null,
+                mode: (persisted.defaultMode as ExecutionMode) || "auto",
+                sandbox: persisted.defaultSandbox,
+                computerUse: persisted.computerUse?.enabled ?? false,
+                jsonSchema: persisted.defaultJsonSchema ?? null,
               });
             }}
           />
@@ -802,6 +818,8 @@ export const App: React.FC = () => {
       />
 
       <SettingsModal
+        lang={lang}
+        t={t}
         open={settingsOpen}
         initialTab={settingsTab}
         persisted={persisted}
